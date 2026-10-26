@@ -8,6 +8,7 @@ export interface Clinic {
   email: string | null;
   nif: string | null;
   billing_store_external_id: string | null;
+  logo_data_uri: string | null;
 }
 
 export const clinicsApi = {

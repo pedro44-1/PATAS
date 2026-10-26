@@ -135,7 +135,7 @@ Agenda, dashboard e sala de espera usam `Africa/Luanda`. Instantes são armazena
 - `GET /api/v1/pets/{id}/history` — histórico clínico agregado.
 - `GET/POST/PATCH /api/v1/vaccinations/` e `POST /api/v1/vaccinations/{id}/void` — vacinas estruturadas.
 - `GET/POST/PATCH /api/v1/medications/` e `POST /api/v1/medications/{id}/void` — medicamentos estruturados.
-- `GET/PATCH /api/v1/clinics/me` — leitura e configuração administrativa dos dados da clínica usados na faturação.
+- `GET/PATCH /api/v1/clinics/me` — leitura e configuração administrativa dos dados da clínica usados na faturação e do logótipo impresso nas receitas.
 - `POST /api/v1/invoices/{id}/preview` — obtém e preserva a prévia fiscal do Vendas.
 - `POST /api/v1/invoices/{id}/sync` — emite a FT/FR com a cotação e chave de emissão persistidas.
 - `GET /api/v1/invoices/{id}/sync-status` — estado local e externo da sincronização.

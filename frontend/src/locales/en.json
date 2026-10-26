@@ -403,7 +403,17 @@
     },
     "loadError": "Some settings could not be loaded.",
     "saveError": "Could not save the change.",
-    "billingSaved": "Billing details saved."
+    "billingSaved": "Billing details saved.",
+    "logo": {
+      "title": "Clinic logo",
+      "hint": "Shown in the header of printed prescriptions. PNG, JPEG or WebP.",
+      "choose": "Choose image",
+      "remove": "Remove",
+      "saved": "Logo saved.",
+      "removed": "Logo removed.",
+      "invalid": "Choose a PNG, JPEG or WebP image.",
+      "preview": "Logo preview"
+    }
   },
   "users": {
     "title": "Users",
@@ -734,7 +744,11 @@
       "hint": "This visit is completed. Every change is recorded in the audit log with the reason given.",
       "required": "Enter the correction reason before saving."
     },
-    "archivedSubject": "The pet or owner of this appointment is archived. The clinical record is read-only and the appointment can only be cancelled."
+    "archivedSubject": "The pet or owner of this appointment is archived. The clinical record is read-only and the appointment can only be cancelled.",
+    "print": {
+      "button": "Print prescription",
+      "savedOnly": "Prints the saved data. Save the consultation before printing."
+    }
   },
   "common": {
     "save": "Save",
@@ -805,5 +819,44 @@
     "title": "Page not found",
     "description": "The address does not exist or was moved.",
     "back": "Back to dashboard"
+  },
+  "prescription": {
+    "title": "Medical Prescription",
+    "number": "No. {{number}}",
+    "patient": "Patient",
+    "owner": "Owner",
+    "name": "Name",
+    "species": "Species",
+    "weight": "Weight",
+    "kg": "{{value}} kg",
+    "birth": "Birth date",
+    "phone": "Phone",
+    "phoneShort": "Tel. {{phone}}",
+    "nif": "Tax ID {{nif}}",
+    "vet": "Consultation",
+    "type": "Type",
+    "diagnosis": "Diagnosis",
+    "medications": "Prescription",
+    "medication": "Medication",
+    "dosage": "Dose",
+    "frequency": "Frequency",
+    "route": "Route",
+    "duration": "Duration",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
+    "generalInstructions": "General instructions",
+    "vetRole": "Veterinarian",
+    "signature": "Signature",
+    "stamp": "Stamp",
+    "issuedAt": "Issued on {{date}}",
+    "brand": "PATAS · Veterinary Management",
+    "print": "Print",
+    "formatLabel": "Print format",
+    "formats": {
+      "a4Color": "A4 colour",
+      "a4Bw": "A4 black and white",
+      "thermal": "Thermal 80 mm"
+    },
+    "loadError": "Could not load the prescription."
   }
 }

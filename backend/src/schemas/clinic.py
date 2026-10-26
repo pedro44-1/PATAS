@@ -1,6 +1,13 @@
 from pydantic import BaseModel, Field, field_validator
 
-from src.schemas.common import OptionalEmail, OptionalNif, OptionalPhone, OptionalText, reject_null
+from src.schemas.common import (
+    OptionalEmail,
+    OptionalLogo,
+    OptionalNif,
+    OptionalPhone,
+    OptionalText,
+    reject_null,
+)
 
 
 class ClinicCreate(BaseModel):
@@ -19,6 +26,7 @@ class ClinicResponse(BaseModel):
     email: str | None
     nif: str | None
     billing_store_external_id: str | None
+    logo_data_uri: str | None = None
 
     class Config:
         from_attributes = True
@@ -31,6 +39,7 @@ class ClinicUpdate(BaseModel):
     email: OptionalEmail = None
     nif: OptionalNif = Field(None, max_length=30)
     billing_store_external_id: OptionalText = Field(None, max_length=100)
+    logo_data_uri: OptionalLogo = None
 
     @field_validator("name", mode="before")
     @classmethod

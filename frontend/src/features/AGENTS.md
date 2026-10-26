@@ -15,6 +15,8 @@ Feature folders provide domain-oriented barrels and future self-contained module
 - Do not duplicate API clients, permission rules, or locale resources inside feature folders.
 - Clinical history preserves archived, voided, cancelled, and terminal records; reception rendering is strictly read-only.
 
+- `prescription` owns medical prescription printing: `usePrescriptionData` loads appointment, pet, owner, clinic and the clinical record (dropping `voided`/`cancelled` medication lines), `PrescriptionA4` renders the colour and black-and-white A4 layouts (design in the Figma file "PATAS – Receita A4"), `PrescriptionThermal` renders the 80 mm black-and-white receipt as plain HTML/CSS, and `prescription.css` holds the `rx-*` sheet styles. Page size comes from the `@page` rule emitted by `pages/PrescriptionPrint.tsx`; thermal output never uses colour or fills. Signatures are handwritten lines (no professional-registration field exists).
+
 ## Work Guidance
 
 When moving page logic into a feature, preserve route behavior, API contracts, translations, and tests. Update this index if a feature becomes a deeper durable boundary.
@@ -25,4 +27,4 @@ Run `npm run build` from `frontend` after feature changes.
 
 ## Child DOX Index
 
-No child DOX documents. Current feature directories are `auth`, `dashboard`, `owners`, `pets`, `appointments`, `treatments`, and `invoices`.
+No child DOX documents. Current feature directories are `auth`, `dashboard`, `owners`, `pets`, `appointments`, `treatments`, `invoices`, and `prescription`.

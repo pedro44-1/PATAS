@@ -15,6 +15,7 @@ Models define persistence shape and relationship invariants. Alembic owns the du
 - Invoice lines and issuer/customer snapshots preserve exactly what was prepared for the external billing provider; provider series, number, URL, and reference remain nullable until accepted. The series field accommodates a Vendas `seriesId` UUID.
 - Billing quotes preserve payable, fiscal configuration version, digest, expiry, and raw provider snapshot; preview and emission idempotency keys are distinct.
 - Keep service types, waiting-room entries, exam catalogues, and clinical observations tenant-scoped through `clinic_id`.
+- `Clinic.logo_data_uri` stores the optional clinic logo as an image data URI used only for printed documents.
 - Use archive flags for service and exam configuration so historical appointments and observations remain readable.
 - Owners and pets use `archived_at` and `archived_by_user_id`; archive never cascades to physical deletion.
 - Appointment intervals for active statuses are protected by the PostgreSQL GiST exclusion constraint in addition to the API pre-check.

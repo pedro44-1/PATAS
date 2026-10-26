@@ -10,6 +10,7 @@ import Layout from "./components/Layout";
 const Login = lazy(() => import("./pages/Login"));
 const Register = lazy(() => import("./pages/Register"));
 const PasswordChange = lazy(() => import("./pages/PasswordChange"));
+const PrescriptionPrint = lazy(() => import("./pages/PrescriptionPrint"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Owners = lazy(() => import("./pages/Owners"));
 const Pets = lazy(() => import("./pages/Pets"));
@@ -52,6 +53,7 @@ export default function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/change-password" element={<ProtectedRoute allowPasswordChange><PasswordChange /></ProtectedRoute>} />
+            <Route path="/appointments/:id/prescription" element={<ProtectedRoute><PrescriptionPrint /></ProtectedRoute>} />
             <Route
               path="/"
               element={

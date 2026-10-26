@@ -521,6 +521,8 @@ curl -X PATCH http://localhost:8000/api/v1/clinics/me \
 
 `GET /api/v1/clinics/me` está disponível para utilizadores autenticados; apenas administradores alteram os dados.
 
+O logótipo da clínica usado no cabeçalho das receitas impressas é guardado em `logo_data_uri`: um data URI `data:image/{png|jpeg|webp};base64,...` de até cerca de 300 KB. `PATCH /api/v1/clinics/me` com `{"logo_data_uri": null}` remove-o; tipos ou tamanhos inválidos devolvem `422`. A impressão da receita (A4 a cores, A4 preto e branco, térmica 80 mm) é feita no frontend a partir de `GET /api/v1/appointments/{id}/clinical-record`, ignorando medicamentos `voided` e `cancelled`.
+
 ```bash
 curl -X PATCH http://localhost:8000/api/v1/invoices/1 \
   -H "Authorization: Bearer <token>" \

@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ChevronDown, ChevronRight, ClipboardList, FileText, Plus, Save, Stethoscope, Trash2, UserRound, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, ClipboardList, FileText, Plus, Printer, Save, Stethoscope, Trash2, UserRound, X } from "lucide-react";
 
 import { appointmentsApi, Appointment, VetOption } from "@/api/appointments";
 import { encountersApi, ClinicalMedicationLineInput } from "@/api/encounters";
@@ -10,11 +10,13 @@ import { ownersApi, Owner } from "@/api/owners";
 import { petsApi, Pet } from "@/api/pets";
 import { useAuth } from "@/contexts/AuthContext";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { FormSelect } from "@/components/ui/form-select";
+import { PRESCRIPTION_FORMATS, PrescriptionFormat } from "@/features/prescription";
 import type { ExamCatalog, ExamFindingStatus } from "@patas/shared-types";
 import { clinicDateInput, parseApiDate } from "@/lib/date";
 import { apiErrorMessage } from "@/api/errors";
@@ -27,6 +29,8 @@ interface FindingState {
 interface MedicationDraft extends ClinicalMedicationLineInput {
   status?: string;
 }
+
+const PRESCRIPTION_FORMAT_KEYS: Record<PrescriptionFormat, string> = { "a4-color": "a4Color", "a4-bw": "a4Bw", thermal: "thermal" };
 
 const emptyMedication = (): MedicationDraft => ({
   name: "",
@@ -103,6 +107,12 @@ export default function ClinicalAppointment() {
       .catch(() => setMessage(t("clinicalAppointment.errors.load")))
       .finally(() => setLoading(false));
   }, [appointmentId]);
+
+  const hasPrescription = medications.some((medication) => medication.name.trim()) || form.prescription.trim().length > 0;
+
+  function openPrescription(format: PrescriptionFormat) {
+    window.open(`/appointments/${appointmentId}/prescription?format=${format}`, "_blank", "noopener");
+  }
 
   const findingCount = useMemo(() => Object.values(findingState).filter((item) => item.status === "abnormal").length, [findingState]);
 
@@ -190,7 +200,7 @@ export default function ClinicalAppointment() {
     <div className="space-y-6 animate-fade-in">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Button variant="ghost" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/appointments"))}><ArrowLeft className="mr-2 size-4" />{t("common.back")}</Button>
-        <div className="flex items-center gap-2">{message && <span className="text-sm text-muted-foreground">{message}</span>}{canWrite && <Button onClick={() => save()} disabled={saving || transitioning}><Save className="mr-2 size-4" />{saving ? t("common.saving") : t("clinicalAppointment.save")}</Button>}{canWrite && appointment.status === "scheduled" && <Button variant="outline" onClick={startAppointment} disabled={transitioning}>{t("clinicalAppointment.start")}</Button>}{canWrite && appointment.status === "in-progress" && <Button variant="outline" onClick={completeAppointment} disabled={saving || transitioning}>{t("clinicalAppointment.complete")}</Button>}</div>
+        <div className="flex flex-wrap items-center gap-2">{message && <span className="text-sm text-muted-foreground">{message}</span>}<DropdownMenu><DropdownMenuTrigger disabled={!hasPrescription} className={buttonVariants({ variant: "outline" })}><Printer className="mr-2 size-4" />{t("clinicalAppointment.print.button")}</DropdownMenuTrigger><DropdownMenuContent align="end" className="w-60"><DropdownMenuGroup><DropdownMenuLabel className="whitespace-normal font-normal text-muted-foreground">{t("clinicalAppointment.print.savedOnly")}</DropdownMenuLabel></DropdownMenuGroup>{PRESCRIPTION_FORMATS.map((option) => <DropdownMenuItem key={option} onClick={() => openPrescription(option)}>{t(`prescription.formats.${PRESCRIPTION_FORMAT_KEYS[option]}`)}</DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu>{canWrite && <Button onClick={() => save()} disabled={saving || transitioning}><Save className="mr-2 size-4" />{saving ? t("common.saving") : t("clinicalAppointment.save")}</Button>}{canWrite && appointment.status === "scheduled" && <Button variant="outline" onClick={startAppointment} disabled={transitioning}>{t("clinicalAppointment.start")}</Button>}{canWrite && appointment.status === "in-progress" && <Button variant="outline" onClick={completeAppointment} disabled={saving || transitioning}>{t("clinicalAppointment.complete")}</Button>}</div>
       </div>
 
       <Card className="overflow-hidden"><CardContent className="p-5"><div className="flex flex-wrap items-start justify-between gap-4"><div className="flex items-start gap-3"><div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-secondary text-secondary-foreground"><Stethoscope className="size-5" /></div><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h2 className="break-words text-xl font-extrabold text-foreground">{pet.name}</h2><Badge variant="outline">{t(`pets.species.${pet.species}`, { defaultValue: pet.species })}</Badge>{pet.breed && <Badge variant="outline">{pet.breed}</Badge>}{pet.archived_at && <Badge variant="destructive">{t("common.archived")}</Badge>}</div><p className="mt-1 text-sm text-muted-foreground">{owner?.name ?? "—"} · {parseApiDate(appointment.scheduled_at).toLocaleString("pt-AO", { dateStyle: "short", timeStyle: "short", timeZone: "Africa/Luanda" })}</p></div></div><div className="text-right"><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("clinicalAppointment.responsible")}</p><p className="mt-1 text-sm font-bold text-foreground">{vets.find((vet) => vet.id === appointment.vet_id)?.name ?? "—"}</p><Badge className="mt-2" variant="secondary">{t(`status.${appointment.status}`)}</Badge></div></div></CardContent></Card>

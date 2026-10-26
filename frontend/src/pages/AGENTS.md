@@ -18,6 +18,8 @@ Pages own screen composition, user-flow state, and route-level loading/error/emp
 - Keep destructive actions explicit and auditable from the user’s perspective.
 - Keep the waiting-room flow usable for both scheduled check-ins and walk-ins, and expose clinical editing only to veterinarians and administrators.
 - Present structured physical-exam findings and medication lines without replacing the free-text clinical prescription.
+- `PrescriptionPrint` (`/appointments/:id/prescription?format=a4-color|a4-bw|thermal`) lives outside `Layout`, is available to every authenticated role that can read the clinical record, prints only saved data, and hides its toolbar when printing. The clinical page opens it in a new tab through the "Imprimir receita" menu so unsaved edits are never lost.
+- Settings lets administrators upload the clinic logo (resized client-side to at most 480 px) used by printed prescriptions.
 - Receptionists may operate scheduling, arrival/call, owner/pet and invoice workflows but clinical content stays read-only; start/complete controls belong to vets/admins.
 - Admin user creation uses a temporary password without re-displaying or retaining it after a successful request.
 - Owner/pet removal is presented as archive; treatment/invoice physical deletion controls do not exist.

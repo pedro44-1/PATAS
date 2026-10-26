@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Own axios configuration and typed modules for authentication, clinics, users, owners, pets, appointments, treatments, invoices, dashboard data, service types, the waiting room, exam catalogues, and clinical encounters.
+Own axios configuration and typed modules for authentication, clinics (including the optional `logo_data_uri`), users, owners, pets, appointments, treatments, invoices, dashboard data, service types, the waiting room, exam catalogues, and clinical encounters.
 
 ## Ownership
 

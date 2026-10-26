@@ -19,6 +19,7 @@ Schemas define the serialized API contract and input validation. They must refle
 - Waiting-room, service-type, exam-catalogue, and aggregated clinical-record schemas are public contracts and must stay aligned with their frontend clients and API documentation.
 - NIF fields use `OptionalNif` (normalized to uppercase without separators; 10 digits for companies or 9 digits + 2 letters + 3 digits for individuals) and phone fields use `OptionalPhone` (9 digits or `+` international; stored with collapsed spaces).
 - Update schemas reject explicit `null` on required columns with `reject_null`.
+- `ClinicUpdate.logo_data_uri` uses `OptionalLogo`: a PNG/JPEG/WebP base64 data URI of at most 400 000 characters; `null` clears it.
 - Optional free-text and email inputs use `OptionalText`/`OptionalEmail` from `common.py`, so blank strings are stored as `null`.
 - Appointment responses expose read-only `pet_name`, `owner_name`, `vet_name` and `subject_archived`; pet responses expose `owner_name`.
 - Itemized invoice requests expose quantities and net unit prices; local tax rates remain zero. Provider quote/payable and document metadata are server-owned response fields.

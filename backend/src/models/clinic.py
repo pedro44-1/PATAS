@@ -1,5 +1,5 @@
 
-from sqlalchemy import Column, DateTime, Integer, String
+from sqlalchemy import Column, DateTime, Integer, String, Text
 from sqlalchemy.orm import relationship
 
 from src.core.database import Base
@@ -16,6 +16,7 @@ class Clinic(Base):
     email = Column(String(255), nullable=True)
     nif = Column(String(30), nullable=True)
     billing_store_external_id = Column(String(100), nullable=True)
+    logo_data_uri = Column(Text, nullable=True)
     created_at = Column(DateTime, default=utc_now)
 
     users = relationship("User", back_populates="clinic")

@@ -666,7 +666,11 @@
       "hint": "Este atendimento está concluído. Cada alteração fica registada na auditoria com o motivo indicado.",
       "required": "Indique o motivo da correção antes de guardar."
     },
-    "archivedSubject": "O animal ou o dono desta consulta está arquivado. O registo clínico fica só de leitura e a consulta apenas pode ser cancelada."
+    "archivedSubject": "O animal ou o dono desta consulta está arquivado. O registo clínico fica só de leitura e a consulta apenas pode ser cancelada.",
+    "print": {
+      "button": "Imprimir receita",
+      "savedOnly": "Imprime os dados já guardados. Guarde a consulta antes de imprimir."
+    }
   },
   "settings": {
     "title": "Configurações",
@@ -704,7 +708,17 @@
     },
     "loadError": "Parte das definições não foi carregada.",
     "saveError": "Não foi possível guardar a alteração.",
-    "billingSaved": "Dados de faturação guardados."
+    "billingSaved": "Dados de faturação guardados.",
+    "logo": {
+      "title": "Logótipo da clínica",
+      "hint": "Aparece no cabeçalho das receitas impressas. PNG, JPEG ou WebP.",
+      "choose": "Escolher imagem",
+      "remove": "Remover",
+      "saved": "Logótipo guardado.",
+      "removed": "Logótipo removido.",
+      "invalid": "Escolha uma imagem PNG, JPEG ou WebP.",
+      "preview": "Pré-visualização do logótipo"
+    }
   },
   "users": {
     "title": "Utilizadores",
@@ -805,5 +819,44 @@
     "title": "Página não encontrada",
     "description": "O endereço não existe ou foi movido.",
     "back": "Voltar ao painel"
+  },
+  "prescription": {
+    "title": "Receita Médica",
+    "number": "Nº {{number}}",
+    "patient": "Paciente",
+    "owner": "Tutor",
+    "name": "Nome",
+    "species": "Espécie",
+    "weight": "Peso",
+    "kg": "{{value}} kg",
+    "birth": "Nascimento",
+    "phone": "Telefone",
+    "phoneShort": "Tel. {{phone}}",
+    "nif": "NIF {{nif}}",
+    "vet": "Consulta",
+    "type": "Tipo",
+    "diagnosis": "Diagnóstico",
+    "medications": "Prescrição",
+    "medication": "Medicamento",
+    "dosage": "Dose",
+    "frequency": "Frequência",
+    "route": "Via",
+    "duration": "Duração",
+    "days_one": "{{count}} dia",
+    "days_other": "{{count}} dias",
+    "generalInstructions": "Instruções gerais",
+    "vetRole": "Médico Veterinário",
+    "signature": "Assinatura",
+    "stamp": "Carimbo",
+    "issuedAt": "Emitido em {{date}}",
+    "brand": "PATAS · Gestão Veterinária",
+    "print": "Imprimir",
+    "formatLabel": "Formato de impressão",
+    "formats": {
+      "a4Color": "A4 a cores",
+      "a4Bw": "A4 preto e branco",
+      "thermal": "Térmica 80 mm"
+    },
+    "loadError": "Não foi possível carregar a receita."
   }
 }
