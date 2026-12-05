@@ -1,129 +1,177 @@
 import { useTranslation } from "react-i18next";
-import { PawPrint } from "lucide-react";
 
 import { formatClinicDate, formatKz } from "@/lib/format";
-import { exemptionMentions, formatQuantity, formatRate, InvoicePrintData, taxSummary } from "./useInvoicePrintData";
+import AgtQrCode from "./AgtQrCode";
+import { exemptionMentions, formatQuantity, formatRate, HIBISCUS_PRINT_SRC, InvoicePrintData, invoicePrintView, taxSummary } from "./useInvoicePrintData";
 
 export default function InvoiceA4({ data, mode }: { data: InvoicePrintData; mode: "color" | "bw" }) {
   const { t } = useTranslation();
-  const { invoice, clinic, fiscal, reference } = data;
-  const issuerName = invoice.issuer_name ?? clinic?.name ?? "";
-  const issuerNif = invoice.issuer_nif ?? clinic?.nif;
-  const issuerAddress = invoice.issuer_address ?? clinic?.address;
-  const issuerPhone = invoice.issuer_phone ?? clinic?.phone;
-  const cancelled = invoice.document_status === "A";
+  const { invoice, clinic } = data;
+  const view = invoicePrintView(data, t);
   const summary = taxSummary(invoice);
   const mentions = exemptionMentions(invoice);
-  const showPayment = (invoice.document_type === "FR" || invoice.document_type === "RC") && invoice.payment_method;
-  const referenceNumber = reference?.document_number ?? null;
-  const contact = [issuerPhone && t("invoicePrint.phone", { phone: issuerPhone }), issuerNif && t("invoicePrint.nif", { nif: issuerNif })].filter(Boolean).join(" · ");
 
   return (
-    <article className={`rx-sheet rx-a4 rx-a4--${mode} inv-sheet`} data-testid="invoice-a4">
-      {cancelled && <div className="inv-watermark" aria-hidden="true">{t("invoicePrint.cancelled")}</div>}
-      <header className="rx-a4__header">
-        <div className="rx-a4__logo">
-          {clinic?.logo_data_uri ? <img src={clinic.logo_data_uri} alt="" /> : <PawPrint aria-hidden="true" />}
+    <article className={`rx-sheet inv-a4 inv-a4--${mode}`} data-testid="invoice-a4">
+      {view.cancelled && <div className="inv-watermark" aria-hidden="true">{t("invoicePrint.cancelled")}</div>}
+      <header className="inv-a4__brand">
+        <img className={clinic?.logo_data_uri ? "inv-a4__logo" : "inv-a4__flower"} src={clinic?.logo_data_uri ?? HIBISCUS_PRINT_SRC} alt="" />
+        <div className="inv-a4__brand-text">
+          <h1>{view.clinicName}</h1>
+          <p>{t("invoicePrint.clinicTagline")}</p>
         </div>
-        <div className="rx-a4__clinic">
-          <h1>{issuerName}</h1>
-          {issuerAddress && <p>{issuerAddress}</p>}
-          {contact && <p>{contact}</p>}
-        </div>
-        <div className="rx-a4__title">
-          <h2>{t(`invoices.documentTypeShort.${invoice.document_type}`)}</h2>
-          <p className="rx-a4__number">{invoice.document_number ?? t("invoicePrint.draft")}</p>
-          <p>{t("invoicePrint.issueDate")}: {formatClinicDate(invoice.issued_at ?? invoice.created_at)}</p>
-        </div>
+        <span className={`inv-chip${view.cancelled ? " inv-chip--danger" : ""}`}>{view.chip}</span>
       </header>
 
-      <div className="rx-a4__cards">
-        <section className="rx-a4__card">
+      <section className="inv-a4__parties">
+        <div className="inv-party">
+          <h3>{t("invoicePrint.issuer")}</h3>
+          <strong>{view.issuer.name}</strong>
+          {view.issuer.nif && <p>{t("invoicePrint.nif", { nif: view.issuer.nif })}</p>}
+          {view.issuer.address && <p>{t("invoicePrint.addressLine", { address: view.issuer.address })}</p>}
+          {view.issuer.phone && <p>{t("invoicePrint.phone", { phone: view.issuer.phone })}</p>}
+        </div>
+        {view.qrValue && (
+          <figure className="inv-qr">
+            <AgtQrCode value={view.qrValue} label={t("invoicePrint.qrLabel")} className="inv-qr__code" />
+            <figcaption>{t("invoicePrint.qrCaption")}</figcaption>
+          </figure>
+        )}
+        <div className="inv-party inv-party--right">
           <h3>{t("invoicePrint.customer")}</h3>
-          <dl>
-            <dt>{t("invoicePrint.name")}</dt><dd>{invoice.customer_nif ? invoice.customer_name ?? "—" : t("invoicePrint.consumerFinal")}</dd>
-            {invoice.customer_nif && <><dt>{t("invoicePrint.nifLabel")}</dt><dd>{invoice.customer_nif}</dd></>}
-            {invoice.customer_nif && invoice.customer_address && <><dt>{t("invoicePrint.address")}</dt><dd>{invoice.customer_address}</dd></>}
-          </dl>
-        </section>
-        <section className="rx-a4__card">
-          <h3>{t("invoicePrint.document")}</h3>
-          <dl>
-            {referenceNumber && <><dt>{t("invoicePrint.reference")}</dt><dd>{referenceNumber}</dd></>}
-            {invoice.rejected_document_no && <><dt>{t("invoicePrint.reference")}</dt><dd>{t("invoicePrint.correctionOf", { number: invoice.rejected_document_no })}</dd></>}
-            {showPayment && <><dt>{t("invoicePrint.paymentMethod")}</dt><dd>{t(`invoices.paymentMethod.${invoice.payment_method}`)}</dd></>}
-            {invoice.document_type === "NC" && invoice.reason && <><dt>{t("invoicePrint.reason")}</dt><dd>{invoice.reason}</dd></>}
-            <dt>{t("invoicePrint.agtStatus")}</dt><dd>{t(`invoices.agtStatus.${invoice.agt_status}`)}</dd>
-          </dl>
-        </section>
+          <strong>{view.customer.name}</strong>
+          {view.customer.nif && <p>{t("invoicePrint.nif", { nif: view.customer.nif })}</p>}
+          {view.customer.address && <p>{t("invoicePrint.addressLine", { address: view.customer.address })}</p>}
+          {view.customer.phone && <p>{t("invoicePrint.phone", { phone: view.customer.phone })}</p>}
+        </div>
+      </section>
+
+      <div className="inv-a4__title">
+        <h2>
+          <span className="inv-a4__type">{t("invoicePrint.titleNumber", { type: t(`invoices.documentTypeShort.${invoice.document_type}`) })}</span>
+          <span className="inv-a4__number">{invoice.document_number ?? t("invoicePrint.draft")}</span>
+        </h2>
+        <span>{t("invoicePrint.original")}</span>
       </div>
 
-      {invoice.items.length > 0 && (
-        <section className="rx-a4__section">
-          <table className="rx-a4__table inv-table">
-            <thead>
-              <tr>
-                <th className="inv-col-desc">{t("invoicePrint.description")}</th>
-                <th className="inv-num">{t("invoicePrint.quantity")}</th>
-                <th className="inv-num">{t("invoicePrint.unitPrice")}</th>
-                <th className="inv-num">{t("invoicePrint.vatRate")}</th>
-                <th className="inv-num">{t("invoicePrint.total")}</th>
-              </tr>
-            </thead>
-            {invoice.items.map((item) => (
-              <tbody key={item.id}>
-                <tr>
-                  <td className="inv-col-desc">{item.description}{item.tax_exemption_code && <sup> {item.tax_exemption_code}</sup>}</td>
-                  <td className="inv-num">{formatQuantity(item.quantity)}</td>
-                  <td className="inv-num">{formatKz(item.unit_price)}</td>
-                  <td className="inv-num">{formatRate(item.tax_rate)}</td>
-                  <td className="inv-num">{formatKz(item.subtotal)}</td>
-                </tr>
-              </tbody>
-            ))}
-          </table>
-        </section>
+      <dl className="inv-a4__meta">
+        {view.meta.map((item) => (
+          <div key={item.label}>
+            <dt>{item.label}</dt>
+            <dd>{item.value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      {view.notes.length > 0 && (
+        <p className="inv-a4__notes">
+          <strong>{t("invoicePrint.notes")}</strong>
+          <span>{view.notes.join(" · ")}</span>
+        </p>
       )}
 
-      <div className="inv-bottom">
-        <div className="inv-bottom__left">
+      {invoice.items.length > 0 && (
+        <table className="inv-a4__lines">
+          <thead>
+            <tr>
+              <th className="inv-col-code">{t("invoicePrint.code")}</th>
+              <th>{t("invoicePrint.description")}</th>
+              <th className="inv-num">{t("invoicePrint.unitPrice")}</th>
+              <th className="inv-num">{t("invoicePrint.unit")}</th>
+              <th className="inv-num">{t("invoicePrint.quantity")}</th>
+              <th className="inv-num">{t("invoicePrint.vat")}</th>
+              <th className="inv-num">{t("invoicePrint.total")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {invoice.items.map((item) => (
+              <tr key={item.id}>
+                <td className="inv-col-code">{item.code ?? "—"}</td>
+                <td className="inv-col-desc">{item.description}</td>
+                <td className="inv-num">{formatKz(item.unit_price)}</td>
+                <td className="inv-num">{item.unit}</td>
+                <td className="inv-num">{formatQuantity(item.quantity)}</td>
+                <td className="inv-num">{item.tax_exemption_code ? `${formatRate(item.tax_rate)} (${item.tax_exemption_code})` : formatRate(item.tax_rate)}</td>
+                <td className="inv-num">{formatKz(item.subtotal)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {invoice.document_type === "RC" && data.reference && (
+        <table className="inv-a4__lines" data-testid="invoice-settled">
+          <thead>
+            <tr>
+              <th>{t("invoicePrint.settledDocument")}</th>
+              <th className="inv-num">{t("invoicePrint.documentDate")}</th>
+              <th className="inv-num">{t("invoicePrint.documentValue")}</th>
+              <th className="inv-num">{t("invoicePrint.settledValue")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className="inv-col-desc">{data.reference.document_number ?? "—"}</td>
+              <td className="inv-num">{formatClinicDate(data.reference.issued_at ?? data.reference.created_at)}</td>
+              <td className="inv-num">{formatKz(data.reference.amount)}</td>
+              <td className="inv-num">{formatKz(invoice.amount)}</td>
+            </tr>
+          </tbody>
+        </table>
+      )}
+
+      {mentions.length > 0 && (
+        <ul className="inv-a4__mentions" aria-label={t("invoicePrint.exemptions")}>
+          {mentions.map((item) => <li key={item.code}>({item.code}) {item.mention}</li>)}
+        </ul>
+      )}
+
+      <div className="inv-a4__bottom">
+        <div className="inv-a4__bottom-left">
+          <section className="inv-states">
+            <h3>{t("invoicePrint.states")}</h3>
+            <p>{view.states.map((state) => <span key={state}>{state}</span>)}</p>
+          </section>
           {summary.length > 0 && (
-            <section className="rx-a4__section">
-              <h3>{t("invoicePrint.taxSummary")}</h3>
-              <table className="rx-a4__table inv-table">
-                <thead><tr><th>{t("invoicePrint.taxRate")}</th><th className="inv-num">{t("invoicePrint.taxBase")}</th><th className="inv-num">{t("invoicePrint.taxAmount")}</th></tr></thead>
-                <tbody>
-                  {summary.map((row) => (
-                    <tr key={row.key}>
-                      <td>{row.exemptionCode ? `${t("invoicePrint.exempt")} (${row.exemptionCode})` : formatRate(row.rate)}</td>
-                      <td className="inv-num">{formatKz(row.base)}</td>
-                      <td className="inv-num">{formatKz(row.tax)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </section>
-          )}
-          {mentions.length > 0 && (
-            <section className="rx-a4__section">
-              <h3>{t("invoicePrint.exemptions")}</h3>
-              <ul className="inv-mentions">{mentions.map((item) => <li key={item.code}>{item.code} — {item.mention}</li>)}</ul>
-            </section>
+            <table className="inv-a4__tax">
+              <thead>
+                <tr>
+                  <th>{t("invoicePrint.taxRate")}</th>
+                  <th className="inv-num">{t("invoicePrint.taxBase")}</th>
+                  <th className="inv-num">{t("invoicePrint.taxAmount")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {summary.map((row) => (
+                  <tr key={row.key}>
+                    <td>{row.exemptionCode ? `${t("invoicePrint.exempt")} (${row.exemptionCode})` : t("invoicePrint.vatAt", { rate: formatRate(row.rate) })}</td>
+                    <td className="inv-num">{formatKz(row.base)}</td>
+                    <td className="inv-num">{formatKz(row.tax)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           )}
         </div>
-        <dl className="inv-totals">
-          <dt>{t("invoicePrint.netTotal")}</dt><dd>{formatKz(invoice.subtotal)}</dd>
-          <dt>{t("invoicePrint.taxTotal")}</dt><dd>{formatKz(invoice.tax_total)}</dd>
-          <dt className="inv-totals__grand">{t("invoicePrint.grossTotal")}</dt><dd className="inv-totals__grand">{formatKz(invoice.amount)}</dd>
-        </dl>
+        <section className="inv-summary">
+          <h3>{t("invoicePrint.summary")}</h3>
+          <dl>
+            <dt>{t("invoicePrint.netTotal")}</dt><dd>{formatKz(invoice.subtotal)}</dd>
+            <dt>{t("invoicePrint.taxTotal")}</dt><dd>{formatKz(invoice.tax_total)}</dd>
+          </dl>
+          <p className="inv-summary__total">
+            <span>{t("invoicePrint.grossTotal")}</span>
+            <strong>{formatKz(invoice.amount)}</strong>
+          </p>
+        </section>
       </div>
 
-      <div className="rx-a4__spacer" />
+      <div className="inv-a4__spacer" />
 
-      <p className="rx-a4__fine">
-        <span>{fiscal?.software_validation_number ? t("invoicePrint.software", { number: fiscal.software_validation_number }) : t("invoicePrint.softwarePending")}</span>
-        <span>{t("prescription.brand")}</span>
-      </p>
+      <footer className="inv-a4__footer">
+        <p>{view.softwareMention}</p>
+        <p>{t("invoicePrint.footerNote")}</p>
+      </footer>
     </article>
   );
 }
