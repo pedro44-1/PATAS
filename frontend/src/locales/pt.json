@@ -13,7 +13,7 @@
     "owners": "Donos",
     "pets": "Animais",
     "treatments": "Tratamentos",
-    "invoices": "Faturas",
+    "invoices": "Facturas",
     "settings": "Configurações",
     "users": "Utilizadores",
     "logout": "Terminar sessão"
@@ -82,7 +82,7 @@
       "appointment": "Agendar consulta",
       "pet": "Registar animal",
       "owner": "Adicionar dono",
-      "invoice": "Criar fatura"
+      "invoice": "Criar factura"
     },
     "summary": {
       "title": "Resumo do dia",
@@ -277,7 +277,7 @@
         "weight": "Peso",
         "diagnostics": "Diagnósticos",
         "treatments": "Tratamentos",
-        "invoices": "Faturas"
+        "invoices": "Facturas"
       },
       "weight": {
         "history": "Histórico de Peso",
@@ -301,7 +301,7 @@
         "noData": "Nenhum tratamento registado"
       },
       "invoices": {
-        "noData": "Nenhuma fatura registada",
+        "noData": "Nenhuma factura registada",
         "ownerLevel": "Do dono"
       }
     },
@@ -368,59 +368,83 @@
     "error": "Não foi possível guardar o tratamento."
   },
   "invoices": {
-    "title": "Faturas",
-    "new": "Nova Fatura",
-    "noResults": "Nenhuma fatura",
-    "count_one": "{{count}} fatura",
-    "count_other": "{{count}} faturas",
-    "createHint": "Emitir uma nova fatura",
-    "issue": "Emitir Fatura",
-    "issuing": "A emitir...",
+    "title": "Facturas",
+    "new": "Nova factura",
+    "editTitle": "Editar rascunho",
+    "noResults": "Nenhuma factura",
+    "count_one": "{{count}} documento",
+    "count_other": "{{count}} documentos",
+    "createHint": "Prepare um rascunho e emita-o quando estiver pronto. A emissão comunica o documento à AGT.",
+    "issue": "Emitir factura",
     "saveDraft": "Guardar rascunho",
+    "saveChanges": "Guardar alterações",
     "savingDraft": "A guardar...",
-    "cancelReason": "Motivo do cancelamento",
-    "error": "Não foi possível atualizar a fatura.",
-    "previewError": "Não foi possível calcular a prévia fiscal no Vendas.",
-    "trainingNotice": "Integração de faturação em modo de ensaio. O Vendas em TRAINING não produz documentos com validade fiscal.",
+    "error": "Não foi possível actualizar a factura.",
+    "fiscalLoadError": "Não foi possível carregar a configuração fiscal da clínica.",
+    "draftSaved": "Rascunho guardado.",
+    "draftUpdated": "Rascunho actualizado.",
     "pendingAlert": {
       "label": "Total pendente de cobrança",
-      "hint_one": "{{amount}} Kz em {{count}} fatura não paga",
-      "hint_other": "{{amount}} Kz em {{count}} faturas não pagas"
+      "hint_one": "{{amount}} em {{count}} factura por pagar",
+      "hint_other": "{{amount}} em {{count}} facturas por pagar"
     },
     "filter": {
-      "all": "Todas",
-      "draft": "Rascunho",
-      "sent": "Enviadas",
+      "all": "Todos os estados",
+      "draft": "Rascunhos",
+      "sent": "Por pagar",
       "paid": "Pagas",
-      "cancelled": "Canceladas"
+      "cancelled": "Anuladas",
+      "allDocumentTypes": "Todos os documentos",
+      "allAgtStatuses": "Todos os estados AGT",
+      "documentType": "Tipo de documento",
+      "agtStatus": "Estado AGT"
     },
     "form": {
       "owner": "Dono",
-      "selectOwner": "Selecionar dono",
+      "selectOwner": "Seleccionar dono",
       "appointment": "Consulta",
       "noAppointment": "Sem consulta associada",
-      "paymentMethod": "Método de pagamento",
-      "cashSessionHint": "Numerário exige uma sessão de caixa aberta no Vendas.",
+      "paymentMethod": "Meio de pagamento",
       "documentType": "Tipo de documento",
-      "missingNif": "Adicione o NIF deste dono antes de preparar a fatura.",
+      "consumerFinalHint": "Dono sem NIF: o documento será emitido para «Consumidor final». Pode adicionar o NIF agora.",
       "items": "Produtos e serviços",
-      "itemsHint": "Estes dados serão enviados ao software de faturação.",
+      "itemsHint": "Preços sem IVA. O IVA é calculado por linha.",
       "addItem": "Adicionar linha",
       "kind": "Tipo",
       "description": "Descrição",
       "quantity": "Quantidade",
       "unitPrice": "Preço unitário",
-      "vatProfile": "Perfil IVA",
-      "vatProfileDefault": "Predefinido",
-      "taxRate": "Imposto (%)",
-      "ownerRequired": "Escolha o dono a faturar.",
+      "tax": "IVA",
+      "exemption": "Motivo de isenção",
+      "selectExemption": "Seleccionar código",
+      "exemptionRequired": "Escolha o motivo de isenção de todas as linhas isentas.",
+      "regimeNote": "Regime de IVA {{regime}}: todas as linhas são isentas ({{code}} — {{mention}}).",
+      "lineTotal": "Total da linha",
+      "ownerRequired": "Escolha o dono a facturar.",
       "saveNif": "Guardar NIF",
-      "nifSaved": "NIF do dono atualizado.",
+      "nifSaved": "NIF do dono actualizado.",
       "removeItem": "Remover linha"
     },
+    "taxCode": {
+      "NOR": "Taxa normal 14%",
+      "INT": "Taxa intermédia 7%",
+      "RED": "Taxa reduzida 5%",
+      "ISE": "Isento"
+    },
+    "regime": {
+      "GERAL": "Geral",
+      "SIMPLIFICADO": "Simplificado",
+      "EXCLUSAO": "Exclusão"
+    },
     "documentType": {
-      "FT": "Fatura (FT) — pagamento posterior",
-      "FR": "Fatura-recibo (FR) — pagamento imediato"
+      "FT": "Factura (FT) — pagamento posterior",
+      "FR": "Factura-recibo (FR) — pagamento imediato"
+    },
+    "documentTypeShort": {
+      "FT": "Factura",
+      "FR": "Factura-recibo",
+      "NC": "Nota de crédito",
+      "RC": "Recibo"
     },
     "lineKind": {
       "SERVICE": "Serviço",
@@ -433,14 +457,10 @@
       "other": "Outro"
     },
     "summary": {
-      "subtotal": "Subtotal",
-      "tax": "Imposto",
+      "subtotal": "Total sem IVA",
+      "tax": "IVA",
       "total": "Total",
-      "commercialSubtotal": "Subtotal comercial",
-      "providerTotalHint": "O IVA e o total fiscal definitivo são calculados pelo Vendas no momento da emissão."
-    },
-    "quote": {
-      "providerTotal": "Total calculado pelo Vendas"
+      "previewHint": "Pré-visualização local. Depois de guardar prevalecem os valores calculados pelo servidor."
     },
     "table": {
       "number": "Nº",
@@ -449,37 +469,84 @@
       "status": "Estado",
       "description": "Descrição",
       "date": "Data",
-      "actions": "Ações"
+      "actions": "Acções"
     },
     "status": {
       "draft": "Rascunho",
-      "sent": "Enviada",
+      "sent": "Por pagar",
       "paid": "Paga",
-      "cancelled": "Cancelada"
+      "cancelled": "Anulada",
+      "discarded": "Descartado",
+      "issued": "Emitida"
     },
+    "agtStatus": {
+      "draft": "Não comunicado",
+      "pending": "AGT pendente",
+      "submitted": "AGT submetido",
+      "valid": "AGT válido",
+      "invalid": "AGT inválido"
+    },
+    "agtErrors": "Erros devolvidos pela AGT",
+    "reference": "Ref.: {{number}}",
+    "correctionOf": "Corrige {{number}}",
     "actions": {
-      "preview": "Calcular no Vendas",
-      "send": "Emitir no Vendas",
-      "sendHint": "Enviar para o sistema de pagamentos",
-      "markPaid": "Paga",
-      "markPaidHint": "Marcar como paga",
-      "openDocument": "Abrir documento emitido",
-      "retry": "Repetir emissão",
-      "cancel": "Cancelar rascunho",
-      "checkPayment": "Verificar pagamento"
+      "edit": "Editar",
+      "issue": "Emitir",
+      "discard": "Descartar",
+      "receipt": "Recibo",
+      "creditNote": "Nota de crédito",
+      "cancel": "Anular",
+      "correct": "Corrigir",
+      "print": "Imprimir",
+      "refreshAgt": "Actualizar estado AGT"
     },
-    "search": "Pesquisar por número, cliente ou dono",
-    "sync": {
-      "failed": "Falha na emissão"
+    "issueDialog": {
+      "title": "Emitir {{type}}?",
+      "description": "Depois de emitido, o documento recebe número definitivo, é comunicado à AGT e deixa de poder ser editado ou eliminado.",
+      "customer": "Cliente",
+      "consumerFinal": "Consumidor final",
+      "confirm": "Emitir documento"
     },
-    "emit": {
-      "title": "Emitir documento fiscal?",
-      "retryTitle": "Repetir a emissão pendente?",
-      "description": "A emissão no Vendas é irreversível. Confirme o cliente e o total antes de continuar."
+    "discardDialog": {
+      "title": "Descartar este rascunho?",
+      "reason": "Motivo"
     },
-    "reconcileError": "Não foi possível verificar o pagamento no Vendas.",
-    "cancelTitle": "Cancelar este rascunho?",
-    "draftSaved": "Rascunho guardado. Calcule a prévia no Vendas para emitir."
+    "receiptDialog": {
+      "title": "Emitir recibo",
+      "description": "O recibo liquida o valor total da factura {{number}}.",
+      "confirm": "Emitir recibo"
+    },
+    "creditNoteDialog": {
+      "title": "Nota de crédito",
+      "description": "Indique as quantidades a creditar da factura {{number}}.",
+      "quantity": "Quantidade a creditar",
+      "available": "Facturado: {{quantity}}",
+      "reason": "Motivo",
+      "total": "Total a creditar",
+      "confirm": "Emitir nota de crédito",
+      "noLines": "Indique pelo menos uma quantidade a creditar."
+    },
+    "cancelDialog": {
+      "title": "Anular {{number}}?",
+      "description": "A anulação é comunicada à AGT e não pode ser revertida.",
+      "reasonCode": "Motivo da anulação",
+      "reason": "Descrição",
+      "confirm": "Anular documento"
+    },
+    "cancelReason": {
+      "I": "Identificação incorrecta do adquirente",
+      "N": "Documento não enviado ao adquirente"
+    },
+    "toast": {
+      "issued": "Documento {{number}} emitido.",
+      "receiptIssued": "Recibo {{number}} emitido.",
+      "creditNoteIssued": "Nota de crédito {{number}} emitida.",
+      "cancelled": "Documento anulado.",
+      "corrected": "Rascunho de correcção criado.",
+      "discarded": "Rascunho descartado.",
+      "agtRefreshed": "Estado na AGT: {{status}}."
+    },
+    "search": "Pesquisar por número, cliente ou dono"
   },
   "clinical": {
     "timeline": {
@@ -681,12 +748,9 @@
     "currencyValue": "AOA — Kwanza angolano",
     "timezone": "Fuso horário",
     "timezoneValue": "Africa/Luanda",
-    "billingNif": "NIF da clínica para faturação",
+    "billingNif": "NIF da clínica (emitente)",
     "billingNifPlaceholder": "NIF da entidade emitente",
-    "billingNifHint": "É necessário para preparar a fatura. A entidade emitente deve corresponder à empresa configurada no Vendas.",
-    "billingStoreId": "Identificador da loja no Vendas",
-    "billingStoreIdPlaceholder": "storeExternalId atribuído pelo Vendas",
-    "billingStoreIdHint": "Associa os pedidos do PATAS à loja correta no Vendas.",
+    "billingNifHint": "Obrigatório para emitir documentos fiscais. Deve ser o NIF registado na AGT.",
     "catalog": {
       "servicesTitle": "Tipos de serviço",
       "servicesHint": "Categorias usadas na agenda e sala de espera.",
@@ -708,16 +772,75 @@
     },
     "loadError": "Parte das definições não foi carregada.",
     "saveError": "Não foi possível guardar a alteração.",
-    "billingSaved": "Dados de faturação guardados.",
+    "billingSaved": "Dados de facturação guardados.",
     "logo": {
       "title": "Logótipo da clínica",
-      "hint": "Aparece no cabeçalho das receitas impressas. PNG, JPEG ou WebP.",
+      "hint": "Aparece no cabeçalho das receitas e facturas impressas. PNG, JPEG ou WebP.",
       "choose": "Escolher imagem",
       "remove": "Remover",
       "saved": "Logótipo guardado.",
       "removed": "Logótipo removido.",
       "invalid": "Escolha uma imagem PNG, JPEG ou WebP.",
       "preview": "Pré-visualização do logótipo"
+    },
+    "fiscal": {
+      "title": "Facturação electrónica AGT",
+      "hint": "Emissão directa de facturas electrónicas à Administração Geral Tributária.",
+      "loadError": "Não foi possível carregar as definições fiscais.",
+      "enabled": "Facturação electrónica activa",
+      "username": "Utilizador AGT",
+      "password": "Senha AGT",
+      "passwordSet": "Definida — deixe em branco para manter",
+      "passwordUnset": "Não definida",
+      "regime": "Regime de IVA",
+      "eac": "CAE",
+      "eacHint": "5 dígitos (75000 — actividades veterinárias).",
+      "eacInvalid": "O CAE deve ter 5 dígitos.",
+      "establishment": "N.º do estabelecimento",
+      "saved": "Definições fiscais guardadas.",
+      "mode": "Ambiente AGT",
+      "validationNumber": "N.º de validação do software",
+      "notDefined": "Não definido",
+      "keys": {
+        "title": "Chaves de assinatura",
+        "none": "Ainda não foram geradas chaves de assinatura.",
+        "generate": "Gerar chaves",
+        "rotate": "Gerar novas chaves",
+        "rotateTitle": "Substituir as chaves de assinatura?",
+        "rotateDescription": "A chave actual deixa de assinar documentos. Terá de registar a nova chave pública no Portal do Contribuinte antes de voltar a emitir.",
+        "generated": "Chaves geradas.",
+        "publicKey": "Chave pública",
+        "copy": "Copiar chave",
+        "copied": "Chave pública copiada.",
+        "copyError": "Não foi possível copiar. Seleccione e copie o texto manualmente.",
+        "instructions": "Registe esta chave pública no Portal do Contribuinte da AGT, na área de facturação electrónica, para que as assinaturas dos documentos sejam validadas.",
+        "generatedAt": "Gerada em {{date}}"
+      },
+      "series": {
+        "title": "Séries de facturação",
+        "empty": "Sem séries registadas.",
+        "sync": "Sincronizar séries",
+        "synced": "Séries sincronizadas.",
+        "request": "Pedir série",
+        "requestTitle": "Pedir nova série à AGT",
+        "documentType": "Tipo de documento",
+        "year": "Ano",
+        "requested": "Série {{code}} criada.",
+        "contingency": "Contingência",
+        "table": {
+          "type": "Tipo",
+          "code": "Série",
+          "year": "Ano",
+          "range": "Intervalo",
+          "next": "Próximo n.º",
+          "status": "Estado"
+        },
+        "status": {
+          "A": "Aberta",
+          "U": "Em uso",
+          "F": "Fechada"
+        }
+      }
     }
   },
   "users": {
@@ -858,5 +981,41 @@
       "thermal": "Térmica 80 mm"
     },
     "loadError": "Não foi possível carregar a receita."
+  },
+  "invoicePrint": {
+    "loadError": "Não foi possível carregar o documento.",
+    "issuer": "Emitente",
+    "customer": "Cliente",
+    "nif": "NIF: {{nif}}",
+    "phone": "Tel.: {{phone}}",
+    "consumerFinal": "Consumidor final",
+    "issueDate": "Data de emissão",
+    "description": "Descrição",
+    "quantity": "Qtd.",
+    "unitPrice": "Preço unit.",
+    "vatRate": "IVA %",
+    "total": "Total",
+    "taxSummary": "Resumo do IVA",
+    "taxBase": "Incidência",
+    "taxRate": "Taxa",
+    "taxAmount": "IVA",
+    "exempt": "Isento",
+    "exemptions": "Motivos de isenção",
+    "netTotal": "Total sem IVA",
+    "taxTotal": "Total IVA",
+    "grossTotal": "Total",
+    "paymentMethod": "Meio de pagamento",
+    "reference": "Documento de referência",
+    "reason": "Motivo",
+    "correctionOf": "Rectifica o documento {{number}}",
+    "cancelled": "ANULADO",
+    "agtStatus": "Estado AGT",
+    "software": "Processado por programa validado n.º {{number}}",
+    "softwarePending": "Processado por programa em processo de validação",
+    "draft": "RASCUNHO — sem validade fiscal",
+    "nifLabel": "NIF",
+    "name": "Nome",
+    "address": "Morada",
+    "document": "Documento"
   }
 }

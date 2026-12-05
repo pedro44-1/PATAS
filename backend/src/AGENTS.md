@@ -31,4 +31,4 @@ Run `PYTHONPATH=. pytest tests/ -q` from `backend` and run `ruff check src/` aft
 - `backend/src/core/AGENTS.md` — configuration, database, security, dependencies, and logging.
 - `backend/src/models/AGENTS.md` — SQLAlchemy models and persistence invariants.
 - `backend/src/schemas/AGENTS.md` — Pydantic request/response contracts.
-- `backend/src/services/AGENTS.md` — audit, cache, and billing side effects.
+- `backend/src/services/AGENTS.md` — audit, cache, AGT e-invoicing, and integration side effects.

@@ -1,0 +1,109 @@
+.inv-sheet {
+  position: relative;
+  overflow: hidden;
+}
+
+.inv-watermark {
+  position: absolute;
+  top: 38%;
+  left: 50%;
+  z-index: 0;
+  color: rgb(185 28 28 / 0.18);
+  font-size: 96px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  pointer-events: none;
+  transform: translate(-50%, -50%) rotate(-30deg);
+}
+
+.rx-a4--bw .inv-watermark,
+.inv-watermark--thermal {
+  color: rgb(0 0 0 / 0.16);
+}
+
+.inv-watermark--thermal {
+  font-size: 40px;
+}
+
+.inv-table th,
+.inv-table td {
+  width: auto !important;
+}
+
+.inv-table .inv-col-desc {
+  width: 46% !important;
+  font-weight: 600;
+}
+
+.inv-num {
+  text-align: right !important;
+  white-space: nowrap;
+}
+
+.inv-table tbody tr td {
+  padding-bottom: 8px;
+}
+
+.inv-bottom {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  break-inside: avoid;
+}
+
+.inv-bottom__left {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.inv-mentions {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  font-size: 10.5px;
+}
+
+.inv-totals {
+  display: grid;
+  flex: none;
+  grid-template-columns: auto auto;
+  gap: 6px 18px;
+  min-width: 220px;
+  margin: 0;
+  padding: 12px 14px;
+  border: var(--rx-border) solid var(--rx-line);
+  border-radius: var(--rx-radius);
+  background: var(--rx-tint);
+  font-size: 12px;
+}
+
+.inv-totals dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.inv-totals__grand {
+  padding-top: 6px;
+  border-top: 1px solid var(--rx-line);
+  color: var(--rx-accent);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.inv-thermal-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.inv-thermal-total {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.inv-thermal-mentions p {
+  font-size: 10px;
+}

@@ -9,7 +9,7 @@ from src.schemas.clinic import ClinicResponse, ClinicUpdate
 from src.services.audit import audit
 
 router = APIRouter()
-CLINIC_FIELDS = {"name", "address", "phone", "email", "nif", "billing_store_external_id", "logo_data_uri"}
+CLINIC_FIELDS = {"name", "address", "phone", "email", "nif", "logo_data_uri"}
 
 
 @router.get("/me", response_model=ClinicResponse)

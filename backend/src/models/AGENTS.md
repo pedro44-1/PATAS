@@ -12,8 +12,9 @@ Models define persistence shape and relationship invariants. Alembic owns the du
 
 - Tenant-owned records carry and enforce `clinic_id` as required by the current design.
 - Preserve the current relationships: treatments link through `appointment_id`; invoices use `owner_id` and optional `appointment_id`.
-- Invoice lines and issuer/customer snapshots preserve exactly what was prepared for the external billing provider; provider series, number, URL, and reference remain nullable until accepted. The series field accommodates a Vendas `seriesId` UUID.
-- Billing quotes preserve payable, fiscal configuration version, digest, expiry, and raw provider snapshot; preview and emission idempotency keys are distinct.
+- Invoices map AGT totals as `amount`=grossTotal, `subtotal`=netTotal, `tax_total`=taxPayable; `document_number` is `"<TYPE> <SERIES>/<seq>"` and stays null until issue. Lines and issuer/customer snapshots preserve exactly what was signed and submitted; NC lines keep `reference_line_id` and the invoice keeps `reference_invoice_id`.
+- Enums: `InvoiceStatus` (draft/sent/paid/cancelled), `InvoiceDocumentType` (FT/FR/NC/RC), `AgtDocumentStatus` (N/A/C), `AgtCancelReason` (I/N), `AgtStatus` (draft/pending/submitted/valid/invalid). `agt_errors` is a JSON list of `{idError, descriptionError, documentNo?}`.
+- `fiscal.py` owns `ClinicFiscalSettings` (one per clinic; encrypted AGT password and private key, public key PEM, VAT regime, EAC code, establishment number), `FiscalSeries` (AGT-authorised range and `next_number`, status A/U/F) and `AgtSubmission` (request/poll state; `Invoice.agt_submission_id`).
 - Keep service types, waiting-room entries, exam catalogues, and clinical observations tenant-scoped through `clinic_id`.
 - `Clinic.logo_data_uri` stores the optional clinic logo as an image data URI used only for printed documents.
 - Use archive flags for service and exam configuration so historical appointments and observations remain readable.

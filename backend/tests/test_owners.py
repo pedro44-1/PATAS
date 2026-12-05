@@ -63,7 +63,7 @@ def test_archiving_owner_archives_pets_and_blocks_new_invoice(
     assert client.get("/api/v1/pets/", headers=vet_headers).json() == []
     invoice = client.post("/api/v1/invoices/", headers=vet_headers, json={
         "owner_id": owner.id,
-        "amount": 100,
+        "items": [{"description": "Consulta", "quantity": 1, "unit_price": 100}],
     })
     assert invoice.status_code == 404
 

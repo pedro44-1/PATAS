@@ -376,12 +376,9 @@
     "currencyValue": "AOA — Angolan kwanza",
     "timezone": "Time zone",
     "timezoneValue": "Africa/Luanda",
-    "billingNif": "Clinic tax ID for billing",
+    "billingNif": "Clinic tax ID (issuer)",
     "billingNifPlaceholder": "Issuer tax ID",
-    "billingNifHint": "Required to prepare an invoice. The issuer must match the company configured in Vendas.",
-    "billingStoreId": "Vendas store identifier",
-    "billingStoreIdPlaceholder": "storeExternalId assigned by Vendas",
-    "billingStoreIdHint": "Links PATAS requests to the correct Vendas store.",
+    "billingNifHint": "Required to issue tax documents. It must be the tax ID registered with AGT.",
     "catalog": {
       "servicesTitle": "Service types",
       "servicesHint": "Categories used in the agenda and waiting room.",
@@ -406,13 +403,72 @@
     "billingSaved": "Billing details saved.",
     "logo": {
       "title": "Clinic logo",
-      "hint": "Shown in the header of printed prescriptions. PNG, JPEG or WebP.",
+      "hint": "Shown in the header of printed prescriptions and invoices. PNG, JPEG or WebP.",
       "choose": "Choose image",
       "remove": "Remove",
       "saved": "Logo saved.",
       "removed": "Logo removed.",
       "invalid": "Choose a PNG, JPEG or WebP image.",
       "preview": "Logo preview"
+    },
+    "fiscal": {
+      "title": "AGT e-invoicing",
+      "hint": "Direct submission of electronic invoices to the Angolan tax authority (AGT).",
+      "loadError": "The tax settings could not be loaded.",
+      "enabled": "E-invoicing enabled",
+      "username": "AGT username",
+      "password": "AGT password",
+      "passwordSet": "Set — leave blank to keep it",
+      "passwordUnset": "Not set",
+      "regime": "VAT regime",
+      "eac": "Activity code (CAE)",
+      "eacHint": "5 digits (75000 — veterinary activities).",
+      "eacInvalid": "The activity code must have 5 digits.",
+      "establishment": "Establishment number",
+      "saved": "Tax settings saved.",
+      "mode": "AGT environment",
+      "validationNumber": "Software validation number",
+      "notDefined": "Not set",
+      "keys": {
+        "title": "Signing keys",
+        "none": "No signing keys have been generated yet.",
+        "generate": "Generate keys",
+        "rotate": "Generate new keys",
+        "rotateTitle": "Replace the signing keys?",
+        "rotateDescription": "The current key will stop signing documents. Register the new public key in the Taxpayer Portal before issuing again.",
+        "generated": "Keys generated.",
+        "publicKey": "Public key",
+        "copy": "Copy key",
+        "copied": "Public key copied.",
+        "copyError": "Could not copy. Select and copy the text manually.",
+        "instructions": "Register this public key in the AGT Taxpayer Portal, in the e-invoicing area, so that document signatures can be validated.",
+        "generatedAt": "Generated on {{date}}"
+      },
+      "series": {
+        "title": "Invoice series",
+        "empty": "No series registered.",
+        "sync": "Sync series",
+        "synced": "Series synced.",
+        "request": "Request series",
+        "requestTitle": "Request a new series from AGT",
+        "documentType": "Document type",
+        "year": "Year",
+        "requested": "Series {{code}} created.",
+        "contingency": "Contingency",
+        "table": {
+          "type": "Type",
+          "code": "Series",
+          "year": "Year",
+          "range": "Range",
+          "next": "Next no.",
+          "status": "Status"
+        },
+        "status": {
+          "A": "Open",
+          "U": "In use",
+          "F": "Closed"
+        }
+      }
     }
   },
   "users": {
@@ -448,29 +504,34 @@
   "invoices": {
     "title": "Invoices",
     "new": "New invoice",
+    "editTitle": "Edit draft",
     "noResults": "No invoices",
-    "count_one": "{{count}} invoice",
-    "count_other": "{{count}} invoices",
-    "createHint": "Issue a new invoice",
+    "count_one": "{{count}} document",
+    "count_other": "{{count}} documents",
+    "createHint": "Prepare a draft and issue it when ready. Issuing reports the document to AGT.",
     "issue": "Issue invoice",
-    "issuing": "Issuing...",
     "saveDraft": "Save draft",
+    "saveChanges": "Save changes",
     "savingDraft": "Saving...",
-    "cancelReason": "Cancellation reason",
     "error": "The invoice could not be updated.",
-    "previewError": "The fiscal preview could not be calculated by Vendas.",
-    "trainingNotice": "Billing integration is in trial mode. Vendas TRAINING does not produce fiscally valid documents.",
+    "fiscalLoadError": "The clinic's tax configuration could not be loaded.",
+    "draftSaved": "Draft saved.",
+    "draftUpdated": "Draft updated.",
     "pendingAlert": {
-      "label": "Pending collection total",
-      "hint_one": "{{amount}} Kz across {{count}} unpaid invoice",
-      "hint_other": "{{amount}} Kz across {{count}} unpaid invoices"
+      "label": "Outstanding total",
+      "hint_one": "{{amount}} across {{count}} unpaid invoice",
+      "hint_other": "{{amount}} across {{count}} unpaid invoices"
     },
     "filter": {
-      "all": "All",
-      "draft": "Draft",
-      "sent": "Sent",
+      "all": "All statuses",
+      "draft": "Drafts",
+      "sent": "Unpaid",
       "paid": "Paid",
-      "cancelled": "Cancelled"
+      "cancelled": "Cancelled",
+      "allDocumentTypes": "All documents",
+      "allAgtStatuses": "All AGT statuses",
+      "documentType": "Document type",
+      "agtStatus": "AGT status"
     },
     "form": {
       "owner": "Owner",
@@ -478,27 +539,46 @@
       "appointment": "Appointment",
       "noAppointment": "No related appointment",
       "paymentMethod": "Payment method",
-      "cashSessionHint": "Cash requires an open cash session in Vendas.",
       "documentType": "Document type",
-      "missingNif": "Add this owner's tax ID before preparing the invoice.",
+      "consumerFinalHint": "Owner without tax ID: the document will be issued to \"Final consumer\". You can add the tax ID now.",
       "items": "Products and services",
-      "itemsHint": "These details will be sent to the billing provider.",
+      "itemsHint": "Prices exclude VAT. VAT is calculated per line.",
       "addItem": "Add line",
       "kind": "Type",
       "description": "Description",
       "quantity": "Quantity",
       "unitPrice": "Unit price",
-      "vatProfile": "VAT profile",
-      "vatProfileDefault": "Default",
-      "taxRate": "Tax (%)",
+      "tax": "VAT",
+      "exemption": "Exemption reason",
+      "selectExemption": "Select code",
+      "exemptionRequired": "Choose the exemption reason for every exempt line.",
+      "regimeNote": "{{regime}} VAT regime: every line is exempt ({{code}} — {{mention}}).",
+      "lineTotal": "Line total",
       "ownerRequired": "Choose the owner to invoice.",
-      "saveNif": "Save NIF",
-      "nifSaved": "Owner NIF updated.",
+      "saveNif": "Save tax ID",
+      "nifSaved": "Owner tax ID updated.",
       "removeItem": "Remove line"
     },
+    "taxCode": {
+      "NOR": "Standard rate 14%",
+      "INT": "Intermediate rate 7%",
+      "RED": "Reduced rate 5%",
+      "ISE": "Exempt"
+    },
+    "regime": {
+      "GERAL": "General",
+      "SIMPLIFICADO": "Simplified",
+      "EXCLUSAO": "Exclusion"
+    },
     "documentType": {
-      "FT": "Invoice (FT) — payment later",
-      "FR": "Invoice-receipt (FR) — immediate payment"
+      "FT": "Invoice (FT) — pay later",
+      "FR": "Invoice-receipt (FR) — paid now"
+    },
+    "documentTypeShort": {
+      "FT": "Invoice",
+      "FR": "Invoice-receipt",
+      "NC": "Credit note",
+      "RC": "Receipt"
     },
     "lineKind": {
       "SERVICE": "Service",
@@ -507,18 +587,14 @@
     "paymentMethod": {
       "cash": "Cash",
       "bank-transfer": "Bank transfer",
-      "tpa": "Card terminal",
+      "tpa": "Card (TPA)",
       "other": "Other"
     },
     "summary": {
-      "subtotal": "Subtotal",
-      "tax": "Tax",
+      "subtotal": "Total excl. VAT",
+      "tax": "VAT",
       "total": "Total",
-      "commercialSubtotal": "Commercial subtotal",
-      "providerTotalHint": "VAT and the final fiscal total are calculated by Vendas when the document is issued."
-    },
-    "quote": {
-      "providerTotal": "Total calculated by Vendas"
+      "previewHint": "Local preview. Once saved, the server-calculated values prevail."
     },
     "table": {
       "number": "No.",
@@ -531,33 +607,80 @@
     },
     "status": {
       "draft": "Draft",
-      "sent": "Sent",
+      "sent": "Unpaid",
       "paid": "Paid",
-      "cancelled": "Cancelled"
+      "cancelled": "Cancelled",
+      "discarded": "Discarded",
+      "issued": "Issued"
     },
+    "agtStatus": {
+      "draft": "Not reported",
+      "pending": "AGT pending",
+      "submitted": "AGT submitted",
+      "valid": "AGT valid",
+      "invalid": "AGT invalid"
+    },
+    "agtErrors": "Errors returned by AGT",
+    "reference": "Ref.: {{number}}",
+    "correctionOf": "Corrects {{number}}",
     "actions": {
-      "preview": "Calculate in Vendas",
-      "send": "Issue in Vendas",
-      "sendHint": "Send to the payment system",
-      "markPaid": "Paid",
-      "markPaidHint": "Mark as paid",
-      "openDocument": "Open issued document",
-      "retry": "Retry emission",
-      "cancel": "Cancel draft",
-      "checkPayment": "Check payment"
+      "edit": "Edit",
+      "issue": "Issue",
+      "discard": "Discard",
+      "receipt": "Receipt",
+      "creditNote": "Credit note",
+      "cancel": "Cancel",
+      "correct": "Correct",
+      "print": "Print",
+      "refreshAgt": "Refresh AGT status"
     },
-    "search": "Search by number, customer or owner",
-    "sync": {
-      "failed": "Emission failed"
+    "issueDialog": {
+      "title": "Issue {{type}}?",
+      "description": "Once issued, the document gets its definitive number, is reported to AGT and can no longer be edited or deleted.",
+      "customer": "Customer",
+      "consumerFinal": "Final consumer",
+      "confirm": "Issue document"
     },
-    "emit": {
-      "title": "Issue fiscal document?",
-      "retryTitle": "Retry the pending emission?",
-      "description": "Issuing in Vendas cannot be undone. Check the customer and total before continuing."
+    "discardDialog": {
+      "title": "Discard this draft?",
+      "reason": "Reason"
     },
-    "reconcileError": "Could not check the payment in Vendas.",
-    "cancelTitle": "Cancel this draft?",
-    "draftSaved": "Draft saved. Calculate the Vendas preview to issue it."
+    "receiptDialog": {
+      "title": "Issue receipt",
+      "description": "The receipt settles the full amount of invoice {{number}}.",
+      "confirm": "Issue receipt"
+    },
+    "creditNoteDialog": {
+      "title": "Credit note",
+      "description": "Enter the quantities to credit from invoice {{number}}.",
+      "quantity": "Quantity to credit",
+      "available": "Invoiced: {{quantity}}",
+      "reason": "Reason",
+      "total": "Total to credit",
+      "confirm": "Issue credit note",
+      "noLines": "Enter at least one quantity to credit."
+    },
+    "cancelDialog": {
+      "title": "Cancel {{number}}?",
+      "description": "The cancellation is reported to AGT and cannot be reverted.",
+      "reasonCode": "Cancellation reason",
+      "reason": "Description",
+      "confirm": "Cancel document"
+    },
+    "cancelReason": {
+      "I": "Incorrect customer identification",
+      "N": "Document not sent to the customer"
+    },
+    "toast": {
+      "issued": "Document {{number}} issued.",
+      "receiptIssued": "Receipt {{number}} issued.",
+      "creditNoteIssued": "Credit note {{number}} issued.",
+      "cancelled": "Document cancelled.",
+      "corrected": "Correction draft created.",
+      "discarded": "Draft discarded.",
+      "agtRefreshed": "AGT status: {{status}}."
+    },
+    "search": "Search by number, customer or owner"
   },
   "clinical": {
     "timeline": {
@@ -858,5 +981,41 @@
       "thermal": "Thermal 80 mm"
     },
     "loadError": "Could not load the prescription."
+  },
+  "invoicePrint": {
+    "loadError": "The document could not be loaded.",
+    "issuer": "Issuer",
+    "customer": "Customer",
+    "nif": "Tax ID: {{nif}}",
+    "phone": "Tel.: {{phone}}",
+    "consumerFinal": "Final consumer",
+    "issueDate": "Issue date",
+    "description": "Description",
+    "quantity": "Qty",
+    "unitPrice": "Unit price",
+    "vatRate": "VAT %",
+    "total": "Total",
+    "taxSummary": "VAT summary",
+    "taxBase": "Taxable base",
+    "taxRate": "Rate",
+    "taxAmount": "VAT",
+    "exempt": "Exempt",
+    "exemptions": "Exemption reasons",
+    "netTotal": "Total excl. VAT",
+    "taxTotal": "Total VAT",
+    "grossTotal": "Total",
+    "paymentMethod": "Payment method",
+    "reference": "Reference document",
+    "reason": "Reason",
+    "correctionOf": "Corrects document {{number}}",
+    "cancelled": "CANCELLED",
+    "agtStatus": "AGT status",
+    "software": "Processed by validated software no. {{number}}",
+    "softwarePending": "Processed by software pending validation",
+    "draft": "DRAFT — not a tax document",
+    "nifLabel": "Tax ID",
+    "name": "Name",
+    "address": "Address",
+    "document": "Document"
   }
 }

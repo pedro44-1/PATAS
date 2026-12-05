@@ -172,12 +172,26 @@ class TestFullFlow:
         assert txs_resp.status_code == 200
         assert any(t["id"] == tx_id for t in txs_resp.json())
 
-        # Configure the clinic store and create an itemized invoice
-        store_resp = api.patch(_url("/clinics/me"), json={
-            "nif": "5000000001",
-            "billing_store_external_id": "patas-integration-store",
+        # Configure AGT e-invoicing (mock adapter) and create an itemized invoice
+        nif_resp = api.patch(_url("/clinics/me"), json={"nif": "5000000001"}, headers=h)
+        assert nif_resp.status_code == 200, f"configure nif: {nif_resp.text}"
+        fiscal_resp = api.put(_url("/fiscal/settings"), json={
+            "enabled": True,
+            "agt_username": "agt-integration",
+            "agt_password": "agt-secret",
+            "vat_regime": "GERAL",
         }, headers=h)
-        assert store_resp.status_code == 200, f"configure store: {store_resp.text}"
+        assert fiscal_resp.status_code == 200, f"fiscal settings: {fiscal_resp.text}"
+        assert "agt_password" not in fiscal_resp.json()
+        key_resp = api.post(_url("/fiscal/keys/generate"), headers=h)
+        assert key_resp.status_code in {200, 409}, f"generate key: {key_resp.text}"
+        year = datetime.now(ZoneInfo("Africa/Luanda")).year
+        for document_type in ("FT", "RC"):
+            series_resp = api.post(_url("/fiscal/series/request"), json={
+                "document_type": document_type,
+                "series_year": year,
+            }, headers=h)
+            assert series_resp.status_code == 200, f"request series: {series_resp.text}"
         inv_resp = api.post(_url("/invoices/"), json={
             "owner_id": owner_id,
             "appointment_id": appt_id,
@@ -187,19 +201,19 @@ class TestFullFlow:
                 "unit": "UN",
                 "quantity": 1,
                 "unit_price": 8500,
-                "tax_rate": 0,
-                "vat_profile_code": "VAT-STD",
             }],
         }, headers=h)
         assert inv_resp.status_code == 200, f"create invoice: {inv_resp.text}"
         inv = inv_resp.json()
-        assert float(inv["amount"]) == 8500.0
+        assert float(inv["subtotal"]) == 8500.0
+        assert float(inv["tax_total"]) == 1190.0
+        assert float(inv["amount"]) == 9690.0
         inv_id = inv["id"]
 
         duplicate_resp = api.post(_url("/invoices/"), json={
             "owner_id": owner_id,
             "appointment_id": appt_id,
-            "items": [{"description": "Duplicada", "kind": "SERVICE", "unit": "UN", "quantity": 1, "unit_price": 1, "tax_rate": 0}],
+            "items": [{"description": "Duplicada", "kind": "SERVICE", "unit": "UN", "quantity": 1, "unit_price": 1}],
         }, headers=h)
         assert duplicate_resp.status_code == 409, f"duplicate invoice: {duplicate_resp.text}"
 
@@ -208,16 +222,17 @@ class TestFullFlow:
         assert invs_resp.status_code == 200
         assert any(i["id"] == inv_id for i in invs_resp.json())
 
-        # Payment is never set locally; issue through the provider instead
-        manual_paid = api.patch(_url(f"/invoices/{inv_id}"), json={"status": "paid"}, headers=h)
-        assert manual_paid.status_code == 409, f"manual paid: {manual_paid.text}"
-        preview_resp = api.post(_url(f"/invoices/{inv_id}/preview"), headers=h)
-        assert preview_resp.status_code == 200, f"preview invoice: {preview_resp.text}"
-        sync_resp = api.post(_url(f"/invoices/{inv_id}/sync"), headers=h)
-        assert sync_resp.status_code == 200, f"issue invoice: {sync_resp.text}"
-        assert sync_resp.json()["status"] == "sent"
-        reconcile_resp = api.post(_url(f"/invoices/{inv_id}/reconcile"), headers=h)
-        assert reconcile_resp.status_code == 200, f"reconcile invoice: {reconcile_resp.text}"
+        # Issue the FT, submit it to AGT and settle it with a receipt
+        issue_resp = api.post(_url(f"/invoices/{inv_id}/issue"), headers=h)
+        assert issue_resp.status_code == 200, f"issue invoice: {issue_resp.text}"
+        assert issue_resp.json()["status"] == "sent"
+        assert issue_resp.json()["document_number"].startswith("FT ")
+        refresh_resp = api.post(_url(f"/invoices/{inv_id}/agt-refresh"), headers=h)
+        assert refresh_resp.status_code == 200, f"agt refresh: {refresh_resp.text}"
+        assert refresh_resp.json()["agt_status"] in {"submitted", "valid"}
+        receipt_resp = api.post(_url(f"/invoices/{inv_id}/receipt"), json={"payment_method": "cash"}, headers=h)
+        assert receipt_resp.status_code == 200, f"receipt: {receipt_resp.text}"
+        assert api.get(_url(f"/invoices/{inv_id}"), headers=h).json()["status"] == "paid"
 
         # Start and complete the appointment through the lifecycle
         start_resp = api.patch(_url(f"/appointments/{appt_id}"), json={
@@ -484,8 +499,8 @@ class TestFullFlow:
         invoice = api.post(_url("/invoices/"), headers=reception_headers, json={
             "owner_id": owner["id"],
             "appointment_id": appointment["id"],
-            "amount": 8500,
             "description": "Consulta vertical",
+            "items": [{"description": "Consulta vertical", "quantity": 1, "unit_price": 8500}],
         })
         assert invoice.status_code == 200, invoice.text
         assert invoice.json()["status"] == "draft"

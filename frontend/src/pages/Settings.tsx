@@ -10,6 +10,7 @@ import { examCatalogApi } from "@/api/examCatalog";
 import { Clinic, clinicsApi } from "@/api/clinics";
 import { serviceTypesApi } from "@/api/serviceTypes";
 import { useAuth } from "@/contexts/AuthContext";
+import FiscalSettingsCard from "@/features/invoices/FiscalSettingsCard";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -45,7 +46,6 @@ export default function Settings() {
   const [loading, setLoading] = useState(true);
   const [clinic, setClinic] = useState<Clinic | null>(null);
   const [clinicNif, setClinicNif] = useState("");
-  const [billingStoreId, setBillingStoreId] = useState("");
   const isAdmin = user?.role === "admin";
   const toast = useToast();
   const [busy, setBusy] = useState(false);
@@ -61,7 +61,6 @@ export default function Settings() {
       if (clinicResult.status === "fulfilled") {
         setClinic(clinicResult.value.data);
         setClinicNif(clinicResult.value.data.nif ?? "");
-        setBillingStoreId(clinicResult.value.data.billing_store_external_id ?? "");
       }
       const failure = [serviceResult, catalogResult, clinicResult].find((result) => result.status === "rejected");
       if (failure && failure.status === "rejected") setLoadError(apiErrorMessage(failure.reason, t, "settings.loadError"));
@@ -123,10 +122,7 @@ export default function Settings() {
 
   async function saveClinicNif(event: React.FormEvent) {
     event.preventDefault();
-    await run(() => clinicsApi.update({
-      nif: clinicNif.trim() || null,
-      billing_store_external_id: billingStoreId.trim() || null,
-    }), "settings.billingSaved");
+    await run(() => clinicsApi.update({ nif: clinicNif.trim() || null }), "settings.billingSaved");
   }
 
   async function saveLogo(file: File | undefined) {
@@ -157,7 +153,8 @@ export default function Settings() {
     <div><h2 className="text-2xl font-semibold tracking-tight text-foreground">{t("settings.title")}</h2><p className="mt-1 text-sm text-muted-foreground">{t("settings.subtitle")}</p></div>
     {loadError && <div className="max-w-3xl"><FormError message={loadError} /></div>}
     <Card className="max-w-3xl"><CardContent className="p-0">{items.map(({ label, value, icon: Icon }) => <div key={label} className="flex items-center gap-4 border-b border-border/70 px-5 py-5 last:border-0 sm:px-6"><span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-secondary-foreground"><Icon className="size-4" /></span><div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</p><p className="mt-1 text-sm font-semibold text-foreground">{value}</p></div></div>)}</CardContent></Card>
-    <Card className="max-w-3xl"><CardContent className="p-5 sm:p-6"><form onSubmit={saveClinicNif} className="grid gap-4 sm:grid-cols-2"><div className="space-y-1.5"><Label htmlFor="clinic-nif">{t("settings.billingNif")}</Label><Input id="clinic-nif" value={clinicNif} onChange={(event) => setClinicNif(event.target.value)} maxLength={30} disabled={!isAdmin} placeholder={t("settings.billingNifPlaceholder")} /><p className="text-xs text-muted-foreground">{t("settings.billingNifHint")}</p></div><div className="space-y-1.5"><Label htmlFor="billing-store-id">{t("settings.billingStoreId")}</Label><Input id="billing-store-id" value={billingStoreId} onChange={(event) => setBillingStoreId(event.target.value)} maxLength={100} disabled={!isAdmin} placeholder={t("settings.billingStoreIdPlaceholder")} /><p className="text-xs text-muted-foreground">{t("settings.billingStoreIdHint")}</p></div>{isAdmin && <div className="sm:col-span-2"><Button type="submit" disabled={busy}>{busy ? t("common.saving") : t("common.save")}</Button></div>}</form></CardContent></Card>
+    <Card className="max-w-3xl"><CardContent className="p-5 sm:p-6"><form onSubmit={saveClinicNif} className="grid gap-4 sm:grid-cols-2"><div className="space-y-1.5"><Label htmlFor="clinic-nif">{t("settings.billingNif")}</Label><Input id="clinic-nif" value={clinicNif} onChange={(event) => setClinicNif(event.target.value)} maxLength={30} disabled={!isAdmin} placeholder={t("settings.billingNifPlaceholder")} /><p className="text-xs text-muted-foreground">{t("settings.billingNifHint")}</p></div>{isAdmin && <div className="sm:col-span-2"><Button type="submit" disabled={busy}>{busy ? t("common.saving") : t("common.save")}</Button></div>}</form></CardContent></Card>
+    {isAdmin && <FiscalSettingsCard />}
     {isAdmin && <Card className="max-w-3xl"><CardContent className="flex flex-wrap items-center gap-4 p-5 sm:p-6"><div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-white">{clinic?.logo_data_uri ? <img src={clinic.logo_data_uri} alt={t("settings.logo.preview")} className="size-full object-contain" /> : <ImageIcon className="size-6 text-muted-foreground" />}</div><div className="min-w-0 flex-1"><h3 className="font-bold text-foreground">{t("settings.logo.title")}</h3><p className="mt-1 text-xs text-muted-foreground">{t("settings.logo.hint")}</p></div><div className="flex gap-2"><input ref={logoInput} type="file" accept={LOGO_TYPES.join(",")} className="hidden" data-testid="logo-input" onChange={(event) => { void saveLogo(event.target.files?.[0]); event.target.value = ""; }} /><Button type="button" variant="outline" disabled={busy} onClick={() => logoInput.current?.click()}>{t("settings.logo.choose")}</Button>{clinic?.logo_data_uri && <Button type="button" variant="ghost" disabled={busy} onClick={removeLogo}>{t("settings.logo.remove")}</Button>}</div></CardContent></Card>}
     <div className="grid gap-6 xl:grid-cols-2">
       <Card><div className="flex items-center justify-between border-b border-border/70 px-5 py-4"><div><h3 className="font-bold text-foreground">{t("settings.catalog.servicesTitle")}</h3><p className="mt-1 text-xs text-muted-foreground">{t("settings.catalog.servicesHint")}</p></div><FolderTree className="size-5 text-primary" /></div><CardContent className="space-y-4 p-5">{isAdmin && <form onSubmit={createService} className="flex gap-2"><Label htmlFor="new-service" className="sr-only">{t("settings.catalog.newService")}</Label><Input id="new-service" value={newService} onChange={(event) => setNewService(event.target.value)} placeholder={t("settings.catalog.servicePlaceholder")} /><Button type="submit"><Plus className="mr-1.5 size-4" />{t("common.add")}</Button></form>}{loading ? <p className="text-sm text-muted-foreground">{t("common.loading")}</p> : <div className="divide-y divide-border/70">{serviceTypes.map((service) => <div key={service.id} className="flex items-center gap-3 py-3"><span className={`size-2 rounded-full ${service.active ? "bg-emerald-500" : "bg-muted-foreground/30"}`} /><span className={`flex-1 text-sm font-semibold ${service.active ? "text-foreground" : "text-muted-foreground line-through"}`}>{service.name}</span>{isAdmin && <><Button type="button" size="icon-xs" variant="ghost" disabled={busy} aria-label={t("settings.catalog.renameNamed", { name: service.name })} onClick={() => setPrompt({ kind: "rename", service })}><Edit3 className="size-3.5" /></Button><Button type="button" size="icon-xs" variant="ghost" disabled={busy} aria-label={t(service.active ? "settings.catalog.deactivateNamed" : "settings.catalog.activateNamed", { name: service.name })} onClick={() => toggleService(service)}>{service.active ? <X className="size-3.5 text-destructive" /> : <Check className="size-3.5 text-emerald-600" />}</Button></>}</div>)}</div>}</CardContent></Card>

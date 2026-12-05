@@ -11,7 +11,7 @@ O percurso coberto inclui:
 - donos e animais com arquivo lógico e histórico preservado;
 - agenda sem sobreposição, sala de espera e ciclo clínico transacional;
 - exame estruturado, tratamentos, vacinas e medicação;
-- faturação local com adaptador mock, sem pagamentos reais;
+- faturação eletrónica AGT (FT, FR, RC, NC) com IVA calculado no PATAS, em modo mock por omissão;
 - dashboard com dados da clínica e frontend português-first.
 
 Os requisitos e respetivos testes estão em [requisitos funcionais](docs/requisitos-funcionais.md) e na [matriz de rastreabilidade](docs/matriz-rastreabilidade.md).

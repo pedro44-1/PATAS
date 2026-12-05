@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Own the `/api/v1` FastAPI routers for authentication, clinics, dashboard, owners, pets, appointments, treatments, invoices, users, service types, the waiting room, exam catalog, clinical encounters, and external integration callbacks.
+Own the `/api/v1` FastAPI routers for authentication, clinics, dashboard, owners, pets, appointments, treatments, invoices, fiscal settings/series, users, service types, the waiting room, exam catalog, clinical encounters, and external integration callbacks.
 
 ## Ownership
 
@@ -16,13 +16,11 @@ Routers translate HTTP requests into validated domain operations and responses. 
 - List endpoints use `Skip`/`Limit` from `core/pagination.py` (`limit` 1..200) and return `X-Total-Count`; preserve their query filters.
 - Appointment listing accepts either the legacy single `date` or the inclusive `date_from`/`date_to` pair in Luanda calendar time; reject incomplete, reversed, or mixed filters.
 - Validate appointment lifecycle transitions, overlap rules, cancellation reasons, and invoice cancellation reasons at the API boundary.
-- Do not cancel locally a billing document already accepted by Vendas; an external cancellation or credit-note contract must exist first.
-- Changing draft invoice content clears any provider quote; while an emission with a persisted idempotency key is pending, draft content is immutable.
+- Only drafts are editable (`PATCH`, where `items` replaces lines and recomputes totals) or discardable (status `cancelled` with reason). Issued documents change only through `/cancel` (reason code I/N, AGT `documentStatus` A; refused while non-cancelled RC/NC reference an FT), `/credit-note`, `/receipt`, or `/correct` (new draft, only when `agt_status=invalid`).
 - An appointment has at most one treatment (`409` on a second create) and at most one non-cancelled invoice (`409`, backed by a partial unique index); cancelled/no-show appointments cannot be invoiced.
-- Draft invoices become `sent`/`paid` only through provider emission. Definitive provider `4xx` rejections (not 408/409/425/429) clear the quote and key so a new preview is possible; uncertain failures keep the key for an identical retry.
-- FT and FR require a valid Vendas preview. Quote expiry or mismatch clears the quote and requires a new preview; FR tenders must equal the provider `payable`.
-- Repeating sync for an already synchronized FR or FT returns the stored document without another provider call, including after FR becomes paid.
-- Successful billing previews are audited with resource/quote identifiers and state only; never copy the quote snapshot or personal data into audit logs.
+- Drafts become FT `sent` or FR `paid` only through `POST /invoices/{id}/issue`, which returns `409` with an explanatory detail when fiscal settings, the clinic key, issuer NIF or an open series for the document type and Luanda year are missing, and `422` for invalid tax configuration. NC and RC are issued immediately by their endpoints.
+- AGT submission is asynchronous: issue returns `agt_status=pending`; `/agt-status` reads and `/agt-refresh` submits or polls on demand.
+- `fiscal.py` mutations require `fiscal:manage` (admin); `GET /fiscal/settings` and `GET /fiscal/vat-exemptions` need `invoice:read`. Responses expose only `has_agt_password`/`has_private_key`, never secrets. Audit fiscal and invoice mutations with identifiers and state only; never log keys, passwords, signatures, or personal data.
 - Audit details for owner, pet and treatment updates list changed field names, never personal or clinical values.
 - Owners, pets, appointments and invoices use their `resource:read`/`resource:write` permissions; clinic settings (including the logo) require `user:write`.
 - Admins activate/deactivate users through `PATCH /users/{id}/status`; self-deactivation is rejected.
@@ -44,4 +42,4 @@ Run the relevant `backend/tests/test_*.py` file, then `PYTHONPATH=. pytest tests
 
 ## Child DOX Index
 
-No child DOX documents. Current router files include `auth.py`, `clinics.py`, `dashboard.py`, `owners.py`, `pets.py`, `appointments.py`, `treatments.py`, `clinical.py`, `invoices.py`, `users.py`, `service_types.py`, `waiting_room.py`, `exam_catalog.py`, `encounters.py`, and `whatsapp.py`.
+No child DOX documents. Current router files include `auth.py`, `clinics.py`, `dashboard.py`, `owners.py`, `pets.py`, `appointments.py`, `treatments.py`, `clinical.py`, `invoices.py`, `fiscal.py`, `users.py`, `service_types.py`, `waiting_room.py`, `exam_catalog.py`, `encounters.py`, and `whatsapp.py`.

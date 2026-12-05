@@ -22,7 +22,8 @@ ALL_PERMISSIONS = [
     {"codename": "exam_catalog:read", "description": "Consultar catálogo de exame físico"},
     {"codename": "exam_catalog:write", "description": "Configurar catálogo de exame físico"},
     {"codename": "invoice:read", "description": "Listar e ver faturas"},
-    {"codename": "invoice:write", "description": "Criar, editar e cancelar faturas"},
+    {"codename": "invoice:write", "description": "Criar, emitir, anular e corrigir faturas"},
+    {"codename": "fiscal:manage", "description": "Configurar a facturação electrónica AGT, chaves e séries"},
     {"codename": "user:read", "description": "Listar e ver utilizadores"},
     {"codename": "user:write", "description": "Gerir funções dos utilizadores"},
 ]

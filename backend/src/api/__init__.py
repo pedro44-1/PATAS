@@ -8,6 +8,7 @@ from src.api import (
     dashboard,
     encounters,
     exam_catalog,
+    fiscal,
     invoices,
     owners,
     pets,
@@ -27,6 +28,7 @@ router.include_router(pets.router, prefix="/pets", tags=["pets"])
 router.include_router(appointments.router, prefix="/appointments", tags=["appointments"])
 router.include_router(treatments.router, prefix="/treatments", tags=["treatments"])
 router.include_router(invoices.router, prefix="/invoices", tags=["invoices"])
+router.include_router(fiscal.router, prefix="/fiscal", tags=["fiscal"])
 router.include_router(users.router, prefix="/users", tags=["users"])
 router.include_router(dashboard.router, prefix="/dashboard", tags=["dashboard"])
 router.include_router(clinical.router, tags=["clinical-history"])

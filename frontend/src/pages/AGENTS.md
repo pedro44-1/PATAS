@@ -25,17 +25,17 @@ Pages own screen composition, user-flow state, and route-level loading/error/emp
 - Owner/pet removal is presented as archive; treatment/invoice physical deletion controls do not exist.
 - Appointment creation presents quick animal registration as the first animal-selector option. Its owner selector presents quick owner registration first; both nested flows preserve their parent drafts and automatically select the created record.
 - The appointments page filters the agenda with an inclusive start/end date interval and defaults both boundaries to the current Luanda clinic date.
-- Invoice preparation collects owner NIF, optional appointment, document/payment type, and repeatable product/service lines. The local subtotal is provisional; issuance requires a valid Vendas preview and shows its authoritative payable. The pending collection summary counts only issued FT and uses the Vendas payable, never draft subtotals.
+- Invoice preparation collects optional owner NIF (missing means "Consumidor final"), optional appointment, document (FT/FR) and payment type, and repeatable product/service lines with IVA code and exemption reason when exempt. Displayed totals are the backend-computed draft totals. The pending collection summary counts only issued, non-cancelled, unpaid FT gross totals.
 - Per-row invoice actions report failures through toasts (a reload must not wipe the message).
-- Owners, pets and invoices page and search on the server through `ListPagination`. Invoice emission and retry go through a confirmation dialog showing the Vendas payable; a pending emission offers "Repetir emissão" instead of a new preview, and failed syncs show `last_sync_error`.
-- Issued FT invoices expose "Verificar pagamento" (provider reconciliation). Editing the clinical record or treatment of a completed appointment collects a correction reason before saving.
+- Owners, pets and invoices page and search on the server through `ListPagination`. Issuing a draft goes through a confirmation dialog stating that the document becomes final; the list shows the document number and AGT state (pending/submitted/valid/invalid) with `agt_errors` and a manual AGT refresh.
+- Issued FT invoices offer a receipt (RC); issued FT/FR offer credit note (NC) and cancellation with reason code; AGT-invalid documents offer "Corrigir" (new correction draft). Editing the clinical record or treatment of a completed appointment collects a correction reason before saving.
 - Creation forms never preselect a pet, owner, vet or appointment (a vet user may default to themself); submit validates the required choice explicitly.
 - The agenda shows owner and vet, supports rescheduling scheduled appointments through the edit dialog, and links to the clinical record. Cancel/no-show reasons use `PromptDialog`; per-row actions are disabled while pending.
 - The waiting room refreshes every 20 seconds while visible. Appointments whose pet/owner is archived show an archived badge, cannot be checked in or started, and the clinical page becomes read-only.
-- Invoice creation lets reception add a missing owner NIF inline. The pet invoices tab shows the Vendas document number and payable, filtered to the pet's appointments plus owner-level invoices.
+- Invoice creation lets reception add a missing owner NIF inline. The pet invoices tab shows the document number, gross total and AGT state, filtered to the pet's appointments plus owner-level invoices.
 - Users (admin only) confirm role changes and activation/deactivation; Settings actions report success/failure through toasts.
-- Show local cancellation only for invoice drafts; an issued Vendas document requires an external correction flow.
-- Interpret quote expiry values without a timezone as UTC, matching the backend's stored UTC timestamps.
+- Drafts are discarded; issued documents are never deleted and change only through cancellation, NC, RC or correction.
+- Settings exposes the AGT fiscal configuration to administrators only: credentials (password write-only), VAT regime, EAC code, establishment number, key generation with public-key copy for the Portal do Contribuinte, and series sync/request.
 
 ## Work Guidance
 

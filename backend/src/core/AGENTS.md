@@ -18,6 +18,7 @@ Core provides shared infrastructure to all application layers. It does not own r
 - `pagination.py` owns the shared `Skip`/`Limit` query types (`limit` 1..200).
 - Temporary-password accounts may only use identity, password-change, and logout routes until `must_change_password` is cleared.
 - `Africa/Luanda` calendar boundaries are centralized in `timezones.py`; database datetimes remain UTC-naive for the existing SQLAlchemy contract.
+- AGT settings: `AGT_MODE` (`mock` default | `agt`), `AGT_BASE_URL`, `AGT_SCHEMA_VERSION`, `AGT_TIMEOUT_SECONDS`, `AGT_SOFTWARE_PRODUCT_ID`, `AGT_SOFTWARE_PRODUCT_VERSION`, `AGT_SOFTWARE_VALIDATION_NUMBER`, `AGT_SOFTWARE_PRIVATE_KEY_PATH` (producer key file), `FISCAL_KEY_ENCRYPTION_KEY` (Fernet key for clinic AGT passwords and private keys), `AGT_WORKER_ENABLED`, `AGT_POLL_INTERVAL_SECONDS`. `AGT_MODE` accepts only `mock` or `agt`; `agt` fails startup unless the validation number, producer key path and encryption key are set.
 - Security-sensitive logging must not expose passwords, tokens, encryption keys, or other credentials.
 
 ## Work Guidance

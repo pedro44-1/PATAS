@@ -26,7 +26,7 @@ A pipeline `.github/workflows/ci.yml` executa estes gates e um smoke test HTTP d
 | RF-05 Ciclo de atendimento | matriz em `test_appointments.py` e sincronização em `test_waiting_room.py` |
 | RF-06 Histórico clínico | `test_treatments.py`, `test_history.py`, `test_clinical.py`, `test_encounters.py` |
 | RF-07 Dashboard | `test_integration.py::test_07_dashboard` e fluxo vertical real |
-| RF-08 Integração de faturação | `test_invoices.py`, incluindo linhas, subtotal provisório, NIF, contrato de preview, payable de FR, chaves idempotentes distintas, cotação inválida, tenant, legados, anulação externa e adaptador mock |
+| RF-08 Faturação eletrónica AGT | `test_invoices.py` e testes do pacote `services/agt` em `AGT_MODE=mock`: cálculo de IVA/isenções, rascunho, emissão FT/FR com numeração de série, RC, NC, anulação, correção de inválidos, submissão/polling AGT, configuração fiscal (`fiscal:manage`) e isolamento por clínica |
 | RF-09 Utilizadores | `test_users.py`, `test_auth.py::test_temporary_password_change_and_logout_revoke_both_tokens`, `Users.test.tsx` |
 | RF-10 Sala de espera e serviços | `test_waiting_room.py`, `test_encounters.py::test_admin_can_configure_service_and_exam_catalog` |
 | RF-11 Atendimento estruturado | `test_encounters.py`, `test_clinical.py`, `test_integration.py::test_10_vertical_mvp_flow` |
@@ -40,9 +40,9 @@ A pipeline `.github/workflows/ci.yml` executa estes gates e um smoke test HTTP d
 | 3 | Veterinário inicia, regista e conclui | `test_10_vertical_mvp_flow`, `test_appointments.py::test_appointment_status_flow_and_cancel_reason` |
 | 4 | Consulta e tratamento surgem no histórico | `test_history.py::test_pet_history_returns_appointments_and_treatment` |
 | 5 | Vacina e medicamento estruturados surgem na linha clínica | `test_clinical.py::test_vaccination_crud_void_and_history`, `test_encounters.py::test_clinical_record_saves_exam_and_structured_medication` |
-| 6 | Anulação exige motivo e preserva registo | `test_clinical.py`, `test_invoices.py::test_cancel_invoice_requires_reason_and_is_terminal` |
+| 6 | Anulação exige motivo e preserva registo | `test_clinical.py`, `test_invoices.py` (descarte de rascunho e anulação com código de motivo) |
 | 7 | Receção lê e recebe 403 ao escrever clínica | `test_encounters.py::test_receptionist_can_read_but_not_write_clinical_record` |
-| 8 | Cobrança sincroniza e recebe referência | `test_invoices.py::test_sync_invoice_uses_mock_adapter` |
+| 8 | Fatura emitida recebe número de série e estado AGT | `test_invoices.py` (emissão e submissão AGT em modo mock) |
 | 9 | Segundo tenant não vê os registos | `test_integration.py::test_08_cross_tenant_isolation` e testes `*_scoped_by_clinic` |
 | 10 | Chegada e abertura pela fila | `test_10_vertical_mvp_flow`, `test_waiting_room.py::test_waiting_room_check_in_and_transitions` |
 | 11 | Walk-in cria consulta e fila isoladas | `test_waiting_room.py::test_waiting_room_supports_walk_in` |

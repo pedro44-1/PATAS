@@ -7,7 +7,6 @@ export interface Clinic {
   phone: string | null;
   email: string | null;
   nif: string | null;
-  billing_store_external_id: string | null;
   logo_data_uri: string | null;
 }
 

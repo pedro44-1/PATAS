@@ -15,7 +15,6 @@ class Clinic(Base):
     phone = Column(String(50), nullable=True)
     email = Column(String(255), nullable=True)
     nif = Column(String(30), nullable=True)
-    billing_store_external_id = Column(String(100), nullable=True)
     logo_data_uri = Column(Text, nullable=True)
     created_at = Column(DateTime, default=utc_now)
 

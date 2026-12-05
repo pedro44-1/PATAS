@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Own backend maintenance commands for permission seeding, demo data, and migration checks.
+Own backend maintenance commands for permission seeding, demo data, migration checks, and the AGT submission worker.
 
 ## Ownership
 
@@ -11,11 +11,11 @@ Scripts are operational helpers, not API routes. They may use backend models/ser
 ## Local Contracts
 
 - Run from `backend` with the `src` package importable.
-- `reconcile_invoices.py` (`python -m scripts.reconcile_invoices [--loop]`) reconciles issued FT invoices with the provider under a Redis lock and idles when `BILLING_RECONCILE_ENABLED` is false.
+- `agt_worker.py` (`python scripts/agt_worker.py`) submits pending invoices to AGT (`registarFactura`) and polls `obterEstado` every `AGT_POLL_INTERVAL_SECONDS`; it idles when `AGT_WORKER_ENABLED` is false and must be safe to run as a single instance alongside on-demand `/agt-refresh`.
 - Seed operations must be repeatable or clearly report their one-time assumptions.
 - Never print or embed production secrets, tokens, or real personal data.
 - Demo data must remain clearly synthetic and local-only.
-- Permission seeding is the canonical role matrix: reception includes clinical read and invoice write, while clinical mutation and user management remain vet/admin and admin-only respectively.
+- Permission seeding is the canonical role matrix: reception includes clinical read and invoice write, `fiscal:manage` is admin-only, while clinical mutation and user management remain vet/admin and admin-only respectively.
 - Permission descriptions must use archive/cancel/correct terminology and never imply physical deletion of durable records.
 
 ## Work Guidance

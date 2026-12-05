@@ -2,12 +2,12 @@ from pathlib import Path
 
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from sqlalchemy import Enum, UniqueConstraint, create_engine
+from sqlalchemy import Enum, create_engine
 
 from alembic import command
 
 
-SQLITE_EQUIVALENT_INDEXES = {"ix_invoice_lines_id", "uq_invoices_external_reference"}
+SQLITE_EQUIVALENT_INDEXES = {"ix_invoice_lines_id"}
 
 
 def _significant(diff) -> bool:
@@ -22,8 +22,6 @@ def _significant(diff) -> bool:
         )
     if kind in {"add_index", "remove_index"}:
         return entry[1].name not in SQLITE_EQUIVALENT_INDEXES
-    if kind == "add_constraint" and isinstance(entry[1], UniqueConstraint):
-        return [column.name for column in entry[1].columns] != ["external_reference"]
     return kind not in {"remove_fk", "add_fk"}
 
 

@@ -25,7 +25,6 @@ class ClinicResponse(BaseModel):
     phone: str | None
     email: str | None
     nif: str | None
-    billing_store_external_id: str | None
     logo_data_uri: str | None = None
 
     class Config:
@@ -38,7 +37,6 @@ class ClinicUpdate(BaseModel):
     phone: OptionalPhone = Field(None, max_length=50)
     email: OptionalEmail = None
     nif: OptionalNif = Field(None, max_length=30)
-    billing_store_external_id: OptionalText = Field(None, max_length=100)
     logo_data_uri: OptionalLogo = None
 
     @field_validator("name", mode="before")

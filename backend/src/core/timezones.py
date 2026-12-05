@@ -35,3 +35,9 @@ def local_day_bounds(value: str | None, *, error_detail: str = "Data inválida")
     local_start = datetime.combine(target, time.min, tzinfo=local_zone)
     local_end = datetime.combine(target.fromordinal(target.toordinal() + 1), time.min, tzinfo=local_zone)
     return utc_naive(local_start), utc_naive(local_end)
+
+
+def local_datetime(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(ZoneInfo(settings.APP_TIMEZONE))

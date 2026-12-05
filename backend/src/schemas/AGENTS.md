@@ -22,7 +22,8 @@ Schemas define the serialized API contract and input validation. They must refle
 - `ClinicUpdate.logo_data_uri` uses `OptionalLogo`: a PNG/JPEG/WebP base64 data URI of at most 400 000 characters; `null` clears it.
 - Optional free-text and email inputs use `OptionalText`/`OptionalEmail` from `common.py`, so blank strings are stored as `null`.
 - Appointment responses expose read-only `pet_name`, `owner_name`, `vet_name` and `subject_archived`; pet responses expose `owner_name`.
-- Itemized invoice requests expose quantities and net unit prices; local tax rates remain zero. Provider quote/payable and document metadata are server-owned response fields.
+- Invoice line requests carry quantity, net unit price, optional `settlement_amount`, `tax_code` (NOR/INT/RED/ISE; default from the clinic regime) and `tax_exemption_code` (`Mxx`, required for ISE). Rates, line/total amounts, numbering, AGT status/errors and exemption mentions are server-owned response fields.
+- `fiscal.py` schemas never return the AGT password or private key; they expose `has_agt_password`/`has_private_key` and the public key only.
 
 ## Work Guidance
 

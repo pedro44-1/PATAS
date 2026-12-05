@@ -436,16 +436,18 @@ Devolve `405`: tratamentos clínicos nunca são eliminados fisicamente.
 
 ## Invoices
 
-### List (filter by owner, pet, appointment, status, search)
+O PATAS é o software de faturação: calcula o IVA, numera e assina os documentos (FT, FR, NC, RC) com séries autorizadas pela AGT e submete-os diretamente à faturação eletrónica da AGT. Leitura exige `invoice:read`; escrita exige `invoice:write`.
+
+### List (filter by owner, pet, appointment, status, document type, AGT state, search)
 
 ```bash
-curl -X GET "http://localhost:8000/api/v1/invoices/?owner_id=1&status=draft&q=FT" \
+curl -X GET "http://localhost:8000/api/v1/invoices/?owner_id=1&status=sent&document_type=FT&agt_status=invalid&q=FT" \
   -H "Authorization: Bearer <token>"
 ```
 
 `pet_id` matches invoices whose appointment belongs to the pet; `q` searches the document number, customer name and owner name. An appointment accepts one non-cancelled invoice (`409` otherwise), and cancelled or no-show appointments cannot be invoiced.
 
-### Create (receção, vet ou admin)
+### Criar rascunho (receção, vet ou admin)
 
 ```bash
 curl -X POST http://localhost:8000/api/v1/invoices/ \
@@ -454,15 +456,16 @@ curl -X POST http://localhost:8000/api/v1/invoices/ \
   -d '{
     "owner_id": 1,
     "appointment_id": 1,
+    "document_type": "FT",
     "payment_method": "tpa",
     "items": [
-      {"description": "Consulta", "quantity": 1, "unit_price": 6000, "tax_rate": 0},
-      {"description": "Vacinação V10", "quantity": 1, "unit_price": 2500, "tax_rate": 0}
+      {"description": "Consulta", "code": "CONSULTA", "kind": "SERVICE", "quantity": 1, "unit_price": 6000},
+      {"description": "Vacina V10", "code": "V10", "kind": "PRODUCT", "quantity": 1, "unit_price": 2500, "tax_code": "ISE", "tax_exemption_code": "M22"}
     ]
   }'
 ```
 
-O dono precisa de NIF. O servidor calcula um subtotal comercial provisório; `tax_rate` deve ser zero porque IVA, retenções e total fiscal são calculados pelo Vendas. `amount` e `description` continuam aceites como formato legado e são convertidos numa linha única.
+Cria um rascunho (`status: draft`, `agt_status: draft`). `document_type` aceita `FT` (fatura) ou `FR` (fatura-recibo). `unit_price` é o preço unitário sem IVA. `tax_code` (`NOR` 14 %, `INT` 7 %, `RED` 5 %, `ISE` 0 %) é opcional: por omissão segue o regime de IVA da clínica (`GERAL` → `NOR`; `SIMPLIFICADO` → `ISE`/`M00`; `EXCLUSAO` → `ISE`/`M04`). `ISE` exige `tax_exemption_code` (lista em `GET /fiscal/vat-exemptions`). O servidor calcula `subtotal` (líquido), `tax_total` e `amount` (total bruto); o IVA de cada linha é arredondado por excesso ao cêntimo. O NIF do dono é opcional: sem NIF o documento sai para "Consumidor final" (NIF `999999999` na AGT). Donos ou animais arquivados não podem ser faturados.
 
 ### Get by ID
 
@@ -471,64 +474,78 @@ curl -X GET http://localhost:8000/api/v1/invoices/1 \
   -H "Authorization: Bearer <token>"
 ```
 
-### Update
+### Alterar ou descartar um rascunho
 
 ```bash
 curl -X PATCH http://localhost:8000/api/v1/invoices/1 \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
-  -d '{"status": "cancelled", "reason": "Documento criado por engano"}'
+  -d '{"items": [{"description": "Consulta", "quantity": 1, "unit_price": 6500}]}'
 ```
 
-Status values: `draft`, `sent`, `paid`, `cancelled`.
+Só rascunhos são alteráveis; `items` substitui todas as linhas e recalcula os totais. `{"status": "cancelled", "reason": "Criado por engano"}` descarta o rascunho. Status values: `draft`, `sent`, `paid`, `cancelled`; `sent` e `paid` nunca são definidos manualmente.
 
-**Note:** `cancelled` exige `reason` e só é permitido antes da emissão externa. `sent` e `paid` não podem ser definidos manualmente no PATAS; só a emissão no Vendas os aplica. Alterar `amount`/`description` de um rascunho limpa a prévia fiscal; com uma emissão pendente (`sync_attempts > 0` e `idempotency_key`), o conteúdo fica bloqueado (`409`).
-
-O PATAS prepara linhas e preços líquidos. Antes da emissão, obtenha a prévia fiscal:
+### Emitir
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/invoices/1/preview \
+curl -X POST http://localhost:8000/api/v1/invoices/1/issue \
   -H "Authorization: Bearer <token>"
 ```
 
-A resposta preserva `quote_id`, `quote_expires_at`, `quote_vat_configuration_version`, `quote_calculation_digest` e `quote_payable`. A cotação dura dez minutos. Depois de confirmar o valor, emita com:
+Atribui atomicamente o próximo número da série aberta para o tipo de documento e o ano corrente em Luanda (`document_number` = `"FT <SÉRIE>/<n>"`), regista `system_entry_date`, assina o documento (`jwsDocumentSignature`) e coloca-o na fila AGT (`agt_status: pending`). FT fica `sent`; FR fica `paid`. Devolve `409` quando a configuração fiscal está desativada ou incompleta (credenciais, chave, NIF da clínica) ou não há série aberta com números disponíveis — o `detail` indica o que falta — e `422` para configuração de IVA inválida. Um documento emitido já não pode ser alterado nem eliminado.
+
+### Recibo (RC)
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/invoices/1/sync \
-  -H "Authorization: Bearer <token>"
-```
-
-A resposta contém `external_reference`, `sync_status`, `provider_status`, `provider_mode`, `series`, `document_number` e `document_url` quando o provedor os devolver. O provedor `mock` é usado por omissão; `BILLING_PROVIDER=vendas` ativa o cliente server-to-server. O PATAS não cria a fatura fiscal.
-
-O cliente Vendas chama primeiro `POST /api/integrations/v1/invoices/preview` e depois `POST /api/integrations/v1/invoices`. Cada pedido usa uma `Idempotency-Key` UUID persistida e distinta. FT omite pagamento; FR envia um tender exatamente igual ao `quote_payable`. A chave Vendas precisa dos escopos `invoice.issue`, `invoice.read`, `customer.upsert` e `product.upsert`; numerário acrescenta `cash.operate` e uma sessão aberta.
-
-O payload externo serializa quantidades, preços, descontos e pagamentos como strings decimais exatas. Cada linha recebe código de até 64 caracteres, unidade de até 12 e `vatProfileCode` de até 80; o perfil pode ser indicado por linha ou herdado da configuração predefinida. Na ausência de código, o PATAS gera um identificador determinístico por clínica, tipo e descrição, evitando criar um artigo novo por fatura. Campos opcionais sem valor são omitidos. FR suporta `CASH`, `CARD` e `TRANSFER`; `other` é rejeitado. A referência legível devolvida pelo Vendas é apresentada como número do documento; `seriesId` permanece metadado interno.
-
-`VAT_PROFILE_REQUIRED` pede configuração comercial no Vendas. `QUOTE_NOT_FOUND`, `QUOTE_EXPIRED`, `QUOTE_MISMATCH` e `QUOTE_STALE` invalidam a cotação local e exigem nova prévia. Um timeout, erro de transporte, `5xx`, `408`, `409`, `425` ou `429` na emissão mantém a chave e reutiliza exatamente o mesmo corpo na repetição, para evitar duplicação. Outras rejeições `4xx` são definitivas: limpam a prévia e a chave, guardam `last_sync_error` e permitem uma nova prévia.
-
-Uma FT emitida fica `sent` até o Vendas a reportar como paga. `POST /api/v1/invoices/{id}/reconcile` (permissão `invoice:read`) consulta o estado no Vendas e passa a fatura a `paid` quando o estado está em `VENDAS_PAID_STATES` (por omissão `PAID,SETTLED`); devolve `409` se o documento ainda não foi emitido. `GET /{id}/sync-status` mantém-se por compatibilidade e usa a mesma reconciliação. O serviço `billing-reconciler` (`python -m scripts.reconcile_invoices --loop`) repete a reconciliação das FT pendentes a cada `BILLING_RECONCILE_INTERVAL_SECONDS` quando `BILLING_RECONCILE_ENABLED=true`, com um lock Redis para não correr em paralelo. A prévia volta a ler os dados atuais da clínica e do dono, e a data do documento é o dia corrente em Luanda.
-
-Variáveis do backend: `BILLING_PROVIDER`, `VENDAS_BASE_URL`, `VENDAS_API_KEY`, `VENDAS_OPERATION_TYPE`, `VENDAS_DEFAULT_VAT_PROFILE_CODE`, `VENDAS_CASH_SESSION_ID` e `VENDAS_REQUEST_TIMEOUT_SECONDS`. O modo atual do Vendas é `TRAINING` e não produz documentos com validade fiscal.
-
-### Dados da clínica para faturação
-
-```bash
-curl -X PATCH http://localhost:8000/api/v1/clinics/me \
-  -H "Authorization: Bearer <admin_token>" \
-  -H "Content-Type: application/json" \
-  -d '{"nif": "5000000000", "billing_store_external_id": "clinica-luanda"}'
-```
-
-`GET /api/v1/clinics/me` está disponível para utilizadores autenticados; apenas administradores alteram os dados.
-
-O logótipo da clínica usado no cabeçalho das receitas impressas é guardado em `logo_data_uri`: um data URI `data:image/{png|jpeg|webp};base64,...` de até cerca de 300 KB. `PATCH /api/v1/clinics/me` com `{"logo_data_uri": null}` remove-o; tipos ou tamanhos inválidos devolvem `422`. A impressão da receita (A4 a cores, A4 preto e branco, térmica 80 mm) é feita no frontend a partir de `GET /api/v1/appointments/{id}/clinical-record`, ignorando medicamentos `voided` e `cancelled`.
-
-```bash
-curl -X PATCH http://localhost:8000/api/v1/invoices/1 \
+curl -X POST http://localhost:8000/api/v1/invoices/1/receipt \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
-  -d '{"status": "cancelled", "reason": "Cliente desistiu"}'
+  -d '{"payment_method": "cash"}'
 ```
+
+Só para FT emitida, não paga e não anulada. Emite de imediato um RC que liquida o total bruto da FT e passa a FT a `paid`. `payment_method`: `cash`, `bank-transfer`, `tpa`, `other`.
+
+### Nota de crédito (NC)
+
+```bash
+curl -X POST http://localhost:8000/api/v1/invoices/1/credit-note \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"reason": "Devolução de produto", "lines": [{"source_line_id": 12, "quantity": 1}]}'
+```
+
+Origem: FT ou FR emitida e não anulada. A NC é emitida de imediato, referencia a fatura e as linhas de origem (preço e IVA copiados) e cada quantidade não pode exceder a quantidade ainda não creditada.
+
+### Anular
+
+```bash
+curl -X POST http://localhost:8000/api/v1/invoices/1/cancel \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"reason_code": "I", "reason": "Dados do cliente errados"}'
+```
+
+`reason_code`: `I` (incorreção) ou `N` (não realizado). Aplica-se a FT/FR/NC/RC emitidos e não anulados; passa a `cancelled`, `document_status: A`, e é ressubmetido à AGT. Devolve `409` se uma FT tiver RC ou NC não anulados a referenciá-la (anule-os primeiro).
+
+### Corrigir documento inválido
+
+```bash
+curl -X POST http://localhost:8000/api/v1/invoices/1/correct \
+  -H "Authorization: Bearer <token>"
+```
+
+Só quando `agt_status` é `invalid`. Cria um novo rascunho (`document_status: C`, `rejected_document_no` = número original) com as mesmas linhas; corrija-o e emita-o.
+
+### Estado AGT
+
+```bash
+curl -X GET http://localhost:8000/api/v1/invoices/1/agt-status \
+  -H "Authorization: Bearer <token>"
+curl -X POST http://localhost:8000/api/v1/invoices/1/agt-refresh \
+  -H "Authorization: Bearer <token>"
+```
+
+`agt_status`: `draft`, `pending` (na fila), `submitted` (aguarda validação), `valid`, `invalid`. `agt-refresh` submete já um documento `pending` (`registarFactura`) ou consulta `obterEstado` para um `submitted`; normalmente é o `agt-worker` que o faz. A resposta inclui `request_id`, `result_code` e `agt_errors` (`[{idError, descriptionError, documentNo}]`).
 
 ### Eliminação
 
@@ -537,7 +554,73 @@ curl -X DELETE http://localhost:8000/api/v1/invoices/1 \
   -H "Authorization: Bearer <token>"
 ```
 
-Devolve `405`: use `PATCH` para cancelar um rascunho com motivo. Um documento já aceite pelo Vendas exige anulação ou nota de crédito no provedor. `paid` e `cancelled` são terminais.
+Devolve `405`: rascunhos descartam-se com `PATCH`; documentos emitidos corrigem-se por anulação, nota de crédito ou correção.
+
+---
+
+## Fiscal (AGT)
+
+Mutações exigem `fiscal:manage` (só administradores); `GET /fiscal/settings` e `GET /fiscal/vat-exemptions` exigem `invoice:read`. As respostas nunca devolvem a palavra-passe AGT nem a chave privada.
+
+### Configuração
+
+```bash
+curl -X GET http://localhost:8000/api/v1/fiscal/settings \
+  -H "Authorization: Bearer <token>"
+
+curl -X PUT http://localhost:8000/api/v1/fiscal/settings \
+  -H "Authorization: Bearer <admin_token>" \
+  -H "Content-Type: application/json" \
+  -d '{"enabled": true, "agt_username": "<utilizador AGT>", "agt_password": "<palavra-passe AGT>", "vat_regime": "GERAL", "eac_code": "75000", "establishment_number": "1"}'
+```
+
+A resposta inclui `has_agt_password`, `has_private_key`, `public_key_pem`, `key_generated_at`, `agt_mode` e `software_validation_number` (estes dois vêm do ambiente). A palavra-passe é cifrada (Fernet, `FISCAL_KEY_ENCRYPTION_KEY`). O NIF emissor é o NIF da clínica (`PATCH /clinics/me`).
+
+### Chaves
+
+```bash
+curl -X POST "http://localhost:8000/api/v1/fiscal/keys/generate" \
+  -H "Authorization: Bearer <admin_token>"
+```
+
+Gera um par RSA 2048 e devolve `public_key_pem`, que deve ser registada no Portal do Contribuinte da AGT. Devolve `409` se já existir chave; `?rotate=true` substitui-a.
+
+### Séries
+
+```bash
+curl -X GET http://localhost:8000/api/v1/fiscal/series \
+  -H "Authorization: Bearer <token>"
+curl -X POST http://localhost:8000/api/v1/fiscal/series/sync \
+  -H "Authorization: Bearer <admin_token>"
+curl -X POST http://localhost:8000/api/v1/fiscal/series/request \
+  -H "Authorization: Bearer <admin_token>" \
+  -H "Content-Type: application/json" \
+  -d '{"document_type": "FT", "series_year": 2026, "contingency": false}'
+```
+
+`sync` importa as séries existentes (`listarSeries`); `request` pede uma nova série à AGT (`solicitarSerie`). Só é possível pedir o ano corrente, ou também o seguinte a partir de 15 de dezembro. É necessária uma série aberta por tipo de documento (FT, FR, NC, RC).
+
+### Isenções de IVA
+
+```bash
+curl -X GET http://localhost:8000/api/v1/fiscal/vat-exemptions \
+  -H "Authorization: Bearer <token>"
+```
+
+Devolve `[{"code": "M22", "mention": "..."}]`; a menção é impressa nas linhas isentas.
+
+### Dados da clínica para faturação
+
+```bash
+curl -X PATCH http://localhost:8000/api/v1/clinics/me \
+  -H "Authorization: Bearer <admin_token>" \
+  -H "Content-Type: application/json" \
+  -d '{"nif": "5000000000"}'
+```
+
+`GET /api/v1/clinics/me` está disponível para utilizadores autenticados; apenas administradores alteram os dados.
+
+O logótipo da clínica usado no cabeçalho das receitas impressas é guardado em `logo_data_uri`: um data URI `data:image/{png|jpeg|webp};base64,...` de até cerca de 300 KB. `PATCH /api/v1/clinics/me` com `{"logo_data_uri": null}` remove-o; tipos ou tamanhos inválidos devolvem `422`. A impressão da receita (A4 a cores, A4 preto e branco, térmica 80 mm) é feita no frontend a partir de `GET /api/v1/appointments/{id}/clinical-record`, ignorando medicamentos `voided` e `cancelled`.
 
 ---
 
@@ -709,7 +792,7 @@ Additional filters:
 - **Pets**: `?q=` (name, species, breed, owner name) `&owner_id=1`
 - **Appointments**: `?date=2026-07-21` or `date_from`/`date_to`, `pet_id`, `owner_id`, `status`, `q`, `order`
 - **Treatments**: `?appointment_id=1`
-- **Invoices**: `?owner_id=1&pet_id=2&appointment_id=3&status=draft&q=`
+- **Invoices**: `?owner_id=1&pet_id=2&appointment_id=3&status=draft&document_type=FT&agt_status=pending&q=`
 
 ---
 

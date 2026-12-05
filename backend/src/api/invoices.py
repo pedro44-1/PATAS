@@ -1,86 +1,50 @@
-import json
-from datetime import UTC, datetime
-from decimal import ROUND_HALF_UP, Decimal
-from uuid import uuid4
-
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session, selectinload
 
 from src.core.database import get_db
 from src.core.deps import CurrentUser, require_permission
 from src.core.pagination import Limit, Skip
-from src.core.timezones import stored_utc, utc_now
 from src.models.appointment import Appointment, AppointmentStatus
 from src.models.clinic import Clinic
-from src.models.invoice import (
-    Invoice,
-    InvoiceLine,
-    InvoiceLineKind,
-    InvoiceStatus,
-    InvoiceSyncStatus,
-)
+from src.models.invoice import AgtStatus, Invoice, InvoiceDocumentType, InvoiceStatus
 from src.models.owner import Owner
-from src.schemas.invoice import InvoiceCreate, InvoiceResponse, InvoiceUpdate
+from src.schemas.invoice import (
+    AgtStatusResponse,
+    CreditNoteCreate,
+    InvoiceCancelRequest,
+    InvoiceCreate,
+    InvoiceResponse,
+    InvoiceUpdate,
+    ReceiptCreate,
+)
+from src.services.agt.issuance import (
+    IssuanceError,
+    cancel_document,
+    create_correction,
+    create_credit_note,
+    create_receipt,
+    issue_draft,
+    replace_lines,
+    vat_regime,
+)
+from src.services.agt.series import SeriesError
+from src.services.agt.submission import refresh_invoice
+from src.services.agt.tax import TaxConfigurationError, exemption_mention
 from src.services.appointment_lifecycle import ensure_active_subject
 from src.services.audit import audit
-from src.services.billing import (
-    build_billing_payload,
-    build_billing_preview_payload,
-    get_billing_adapter,
-)
-from src.services.billing_reconciliation import reconcile_invoice
 
 router = APIRouter()
 
-INVOICE_TRANSITIONS = {
-    InvoiceStatus.DRAFT: {InvoiceStatus.CANCELLED},
-    InvoiceStatus.SENT: {InvoiceStatus.CANCELLED},
-    InvoiceStatus.PAID: set(),
-    InvoiceStatus.CANCELLED: set(),
-}
-CENT = Decimal("0.01")
-RETRYABLE_PROVIDER_STATUSES = {408, 409, 425, 429}
+
+def _client_ip(request: Request | None) -> str | None:
+    return request.client.host if request and request.client else None
 
 
-def _money(value: Decimal) -> Decimal:
-    return value.quantize(CENT, rounding=ROUND_HALF_UP)
-
-
-def _add_line(
-    invoice: Invoice,
-    clinic_id: int,
-    description: str,
-    quantity: Decimal,
-    unit_price: Decimal,
-    tax_rate: Decimal,
-    code: str | None = None,
-    vat_profile_code: str | None = None,
-    kind: InvoiceLineKind = InvoiceLineKind.SERVICE,
-    unit: str = "UN",
-) -> None:
-    subtotal = _money(quantity * unit_price)
-    tax_amount = _money(subtotal * tax_rate / Decimal(100))
-    invoice.lines.append(InvoiceLine(
-        clinic_id=clinic_id,
-        description=description,
-        code=code,
-        vat_profile_code=vat_profile_code,
-        kind=kind,
-        unit=unit,
-        quantity=quantity,
-        unit_price=unit_price,
-        tax_rate=tax_rate,
-        subtotal=subtotal,
-        tax_amount=tax_amount,
-        total=subtotal + tax_amount,
-    ))
-
-
-def _recalculate(invoice: Invoice) -> None:
-    invoice.subtotal = sum((line.subtotal for line in invoice.lines), Decimal(0))
-    invoice.tax_total = sum((line.tax_amount for line in invoice.lines), Decimal(0))
-    invoice.amount = _money(invoice.subtotal + invoice.tax_total)
+def to_response(invoice: Invoice) -> InvoiceResponse:
+    response = InvoiceResponse.model_validate(invoice)
+    for item in response.items:
+        item.tax_exemption_mention = exemption_mention(item.tax_exemption_code)
+    return response
 
 
 def _find_invoice(db: Session, invoice_id: int, clinic_id: int, *, for_update: bool = False) -> Invoice:
@@ -93,60 +57,20 @@ def _find_invoice(db: Session, invoice_id: int, clinic_id: int, *, for_update: b
     return invoice
 
 
-SNAPSHOT_SOURCES = {
-    "issuer_name": ("clinic", "name"),
-    "issuer_nif": ("clinic", "nif"),
-    "issuer_address": ("clinic", "address"),
-    "issuer_phone": ("clinic", "phone"),
-    "issuer_store_external_id": ("clinic", "billing_store_external_id"),
-    "customer_name": ("owner", "name"),
-    "customer_nif": ("owner", "nif"),
-    "customer_address": ("owner", "address"),
-    "customer_phone": ("owner", "phone"),
-    "customer_email": ("owner", "email"),
-}
+def _domain_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, IssuanceError | SeriesError):
+        return HTTPException(status_code=exc.status_code, detail=exc.detail)
+    return HTTPException(status_code=422, detail=str(exc))
 
 
-def _hydrate_billing_snapshot(db: Session, invoice: Invoice, *, refresh: bool = False) -> None:
-    sources = {
-        "clinic": db.query(Clinic).filter(Clinic.id == invoice.clinic_id).first(),
-        "owner": db.query(Owner).filter(
-            Owner.id == invoice.owner_id,
-            Owner.clinic_id == invoice.clinic_id,
-        ).first(),
+def _document_audit(invoice: Invoice) -> dict:
+    return {
+        "document_type": invoice.document_type.value,
+        "document_number": invoice.document_number,
+        "status": invoice.status.value,
+        "agt_status": invoice.agt_status.value,
+        "amount": invoice.amount,
     }
-    for field, (source, attribute) in SNAPSHOT_SOURCES.items():
-        current = getattr(invoice, field)
-        if refresh or not current:
-            setattr(invoice, field, getattr(sources[source], attribute) or (None if refresh else current))
-    invoice.billing_external_id = (
-        invoice.billing_external_id or f"patas-{invoice.clinic_id}-invoice-{invoice.id}"
-    )
-
-
-def _provider_error_code(exc: httpx.HTTPStatusError) -> str | None:
-    try:
-        data = exc.response.json()
-    except ValueError:
-        return None
-    detail = data.get("detail")
-    if isinstance(detail, dict):
-        return detail.get("code")
-    return data.get("code")
-
-
-def _is_definitive_rejection(status_code: int) -> bool:
-    return 400 <= status_code < 500 and status_code not in RETRYABLE_PROVIDER_STATUSES
-
-
-def _clear_quote(invoice: Invoice) -> None:
-    invoice.quote_id = None
-    invoice.quote_expires_at = None
-    invoice.quote_vat_configuration_version = None
-    invoice.quote_calculation_digest = None
-    invoice.quote_payable = None
-    invoice.quote_snapshot = None
-    invoice.idempotency_key = None
 
 
 @router.get("/", response_model=list[InvoiceResponse])
@@ -157,7 +81,9 @@ def list_invoices(
     owner_id: int | None = None,
     appointment_id: int | None = None,
     pet_id: int | None = None,
-    status: str | None = None,
+    status: InvoiceStatus | None = None,
+    document_type: InvoiceDocumentType | None = None,
+    agt_status: AgtStatus | None = None,
     q: str | None = None,
     current_user: CurrentUser = Depends(require_permission("invoice:read")),
     db: Session = Depends(get_db),
@@ -173,6 +99,10 @@ def list_invoices(
         query = query.filter(Invoice.appointment.has(Appointment.pet_id == pet_id))
     if status:
         query = query.filter(Invoice.status == status)
+    if document_type:
+        query = query.filter(Invoice.document_type == document_type)
+    if agt_status:
+        query = query.filter(Invoice.agt_status == agt_status)
     if q:
         like = f"%{q.strip()}%"
         query = query.filter(
@@ -181,9 +111,9 @@ def list_invoices(
             | Invoice.owner.has(Owner.name.ilike(like))
         )
     total = query.count()
-    invoices = query.order_by(Invoice.created_at.desc()).offset(skip).limit(limit).all()
+    invoices = query.order_by(Invoice.created_at.desc(), Invoice.id.desc()).offset(skip).limit(limit).all()
     response.headers["X-Total-Count"] = str(total)
-    return invoices
+    return [to_response(invoice) for invoice in invoices]
 
 
 @router.post("/", response_model=InvoiceResponse)
@@ -200,8 +130,6 @@ def create_invoice(
     ).first()
     if not owner:
         raise HTTPException(status_code=404, detail="Dono não encontrado")
-    if not owner.nif:
-        raise HTTPException(status_code=422, detail="O NIF do dono é obrigatório para faturação")
 
     if data.appointment_id:
         appointment = db.query(Appointment).filter(
@@ -239,40 +167,17 @@ def create_invoice(
         issuer_nif=clinic.nif,
         issuer_address=clinic.address,
         issuer_phone=clinic.phone,
-        issuer_store_external_id=clinic.billing_store_external_id,
         customer_name=owner.name,
-        customer_nif=owner.nif,
+        customer_nif=owner.nif or None,
         customer_address=owner.address,
         customer_phone=owner.phone,
         customer_email=owner.email,
     )
-    if data.items:
-        for item in data.items:
-            _add_line(
-                invoice,
-                current_user.clinic_id,
-                item.description,
-                item.quantity,
-                item.unit_price,
-                item.tax_rate,
-                item.code,
-                item.vat_profile_code,
-                item.kind,
-                item.unit,
-            )
-    else:
-        _add_line(
-            invoice,
-            current_user.clinic_id,
-            data.description or "Serviços veterinários",
-            Decimal(1),
-            data.amount or Decimal(0),
-            Decimal(0),
-        )
-    _recalculate(invoice)
+    try:
+        replace_lines(invoice, current_user.clinic_id, vat_regime(db, current_user.clinic_id), data.items)
+    except TaxConfigurationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     db.add(invoice)
-    db.flush()
-    invoice.billing_external_id = f"patas-{invoice.clinic_id}-invoice-{invoice.id}"
     db.commit()
     db.refresh(invoice)
     audit(
@@ -282,15 +187,24 @@ def create_invoice(
         action="CREATE",
         resource="invoice",
         resource_id=invoice.id,
-        details={"amount": invoice.amount, "owner_id": invoice.owner_id, "lines": len(invoice.lines)},
-        ip_address=request.client.host if request else None,
+        details={
+            "document_type": invoice.document_type.value,
+            "amount": invoice.amount,
+            "owner_id": invoice.owner_id,
+            "lines": len(invoice.lines),
+        },
+        ip_address=_client_ip(request),
     )
-    return invoice
+    return to_response(invoice)
 
 
 @router.get("/{invoice_id}", response_model=InvoiceResponse)
-def get_invoice(invoice_id: int, current_user: CurrentUser = Depends(require_permission("invoice:read")), db: Session = Depends(get_db)):
-    return _find_invoice(db, invoice_id, current_user.clinic_id)
+def get_invoice(
+    invoice_id: int,
+    current_user: CurrentUser = Depends(require_permission("invoice:read")),
+    db: Session = Depends(get_db),
+):
+    return to_response(_find_invoice(db, invoice_id, current_user.clinic_id))
 
 
 @router.patch("/{invoice_id}", response_model=InvoiceResponse)
@@ -301,237 +215,224 @@ def update_invoice(
     db: Session = Depends(get_db),
     request: Request = None,
 ):
-    invoice = _find_invoice(db, invoice_id, current_user.clinic_id)
+    invoice = _find_invoice(db, invoice_id, current_user.clinic_id, for_update=True)
     updates = data.model_dump(exclude_unset=True)
-    if invoice.status in {InvoiceStatus.PAID, InvoiceStatus.CANCELLED} and updates:
-        raise HTTPException(status_code=409, detail="Faturas em estado terminal não podem ser alteradas")
-    target_status = updates.get("status")
-    if target_status == InvoiceStatus.PAID:
+    if invoice.status != InvoiceStatus.DRAFT:
         raise HTTPException(
             status_code=409,
-            detail="O pagamento só pode ser confirmado pelo software de faturação",
+            detail="Documentos emitidos não podem ser alterados; anule-os ou emita uma nota de crédito",
         )
-    if target_status and target_status != invoice.status and target_status not in INVOICE_TRANSITIONS[invoice.status]:
-        raise HTTPException(status_code=409, detail="Transição de estado da fatura inválida")
-    if invoice.status != InvoiceStatus.DRAFT and set(updates) - {"status", "reason", "payment_method"}:
-        raise HTTPException(status_code=409, detail="Apenas faturas em rascunho podem ser corrigidas")
-    if target_status == InvoiceStatus.CANCELLED and not updates.get("reason"):
-        raise HTTPException(status_code=422, detail="O motivo é obrigatório ao cancelar uma fatura")
-    if target_status == InvoiceStatus.CANCELLED and invoice.external_reference:
-        raise HTTPException(
-            status_code=409,
-            detail="O documento já foi emitido no Vendas; a anulação externa ainda não está configurada",
-        )
-    content_changes = set(updates) & {"amount", "description"}
-    if content_changes and invoice.sync_attempts and invoice.idempotency_key:
-        raise HTTPException(
-            status_code=409,
-            detail="Existe uma emissão pendente; repita a emissão antes de alterar a fatura",
-        )
-    if content_changes:
-        _clear_quote(invoice)
-    amount = updates.pop("amount", None)
-    if amount is not None:
-        if len(invoice.lines) != 1:
-            raise HTTPException(status_code=409, detail="Altere os itens da fatura em vez do total")
-        invoice.lines[0].unit_price = amount
-        invoice.lines[0].subtotal = _money(invoice.lines[0].quantity * amount)
-        invoice.lines[0].tax_amount = _money(
-            invoice.lines[0].subtotal * invoice.lines[0].tax_rate / Decimal(100)
-        )
-        invoice.lines[0].total = invoice.lines[0].subtotal + invoice.lines[0].tax_amount
-        _recalculate(invoice)
+    items = updates.pop("items", None)
+    if items is not None:
+        try:
+            replace_lines(invoice, current_user.clinic_id, vat_regime(db, current_user.clinic_id), data.items)
+        except TaxConfigurationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     for key, value in updates.items():
         setattr(invoice, key, value)
     db.commit()
     db.refresh(invoice)
-    audit(db, clinic_id=current_user.clinic_id, user_id=current_user.id, action="UPDATE", resource="invoice", resource_id=invoice.id, details=updates, ip_address=request.client.host if request else None)
-    return invoice
+    changed = sorted(updates) + (["items"] if items is not None else [])
+    audit(
+        db,
+        clinic_id=current_user.clinic_id,
+        user_id=current_user.id,
+        action="DISCARD" if invoice.status == InvoiceStatus.CANCELLED else "UPDATE",
+        resource="invoice",
+        resource_id=invoice.id,
+        details={"fields": changed, "status": invoice.status.value},
+        ip_address=_client_ip(request),
+    )
+    return to_response(invoice)
 
 
-@router.post("/{invoice_id}/preview", response_model=InvoiceResponse)
-def preview_invoice(
+@router.post("/{invoice_id}/issue", response_model=InvoiceResponse)
+def issue_invoice(
     invoice_id: int,
     current_user: CurrentUser = Depends(require_permission("invoice:write")),
     db: Session = Depends(get_db),
     request: Request = None,
 ):
     invoice = _find_invoice(db, invoice_id, current_user.clinic_id, for_update=True)
-    if invoice.status != InvoiceStatus.DRAFT:
-        raise HTTPException(status_code=409, detail="Apenas rascunhos podem obter uma prévia fiscal")
-    if invoice.sync_attempts > 0 and invoice.idempotency_key:
-        raise HTTPException(
-            status_code=409,
-            detail="Existe uma emissão pendente; repita a emissão com a mesma chave antes de recalcular",
-        )
-    _hydrate_billing_snapshot(db, invoice, refresh=True)
-    preview_key = str(uuid4())
     try:
-        result = get_billing_adapter().preview_invoice(
-            build_billing_preview_payload(invoice), preview_key
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except httpx.HTTPStatusError as exc:
-        code = _provider_error_code(exc)
-        if code == "VAT_PROFILE_REQUIRED":
-            raise HTTPException(
-                status_code=422,
-                detail="Configure o perfil de IVA dos produtos ou serviços no Vendas",
-            ) from exc
-        raise HTTPException(
-            status_code=502,
-            detail="O Vendas não conseguiu calcular a prévia fiscal",
-        ) from exc
-    except httpx.HTTPError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="Não foi possível contactar o Vendas para calcular a prévia fiscal",
-        ) from exc
-    invoice.quote_id = result.quote_id
-    invoice.quote_expires_at = stored_utc(result.expires_at) if result.expires_at else None
-    invoice.quote_vat_configuration_version = result.vat_configuration_version
-    invoice.quote_calculation_digest = result.calculation_digest
-    invoice.quote_payable = result.payable
-    invoice.quote_snapshot = json.dumps(result.snapshot, ensure_ascii=False)
-    invoice.idempotency_key = str(uuid4())
-    invoice.sync_status = InvoiceSyncStatus.PENDING
-    invoice.last_sync_error = None
+        issue_draft(db, invoice)
+    except (IssuanceError, SeriesError, TaxConfigurationError) as exc:
+        raise _domain_error(exc) from exc
     db.commit()
     db.refresh(invoice)
     audit(
         db,
         clinic_id=current_user.clinic_id,
         user_id=current_user.id,
-        action="PREVIEW",
+        action="ISSUE",
         resource="invoice",
         resource_id=invoice.id,
-        details={"quote_id": invoice.quote_id, "sync_status": invoice.sync_status.value},
-        ip_address=request.client.host if request else None,
+        details=_document_audit(invoice),
+        ip_address=_client_ip(request),
     )
-    return invoice
+    return to_response(invoice)
 
 
-@router.post("/{invoice_id}/sync", response_model=InvoiceResponse)
-def sync_invoice(
+@router.post("/{invoice_id}/cancel", response_model=InvoiceResponse)
+def cancel_invoice(
+    invoice_id: int,
+    data: InvoiceCancelRequest,
+    current_user: CurrentUser = Depends(require_permission("invoice:write")),
+    db: Session = Depends(get_db),
+    request: Request = None,
+):
+    invoice = _find_invoice(db, invoice_id, current_user.clinic_id, for_update=True)
+    try:
+        cancel_document(db, invoice, data.reason_code, data.reason)
+    except IssuanceError as exc:
+        raise _domain_error(exc) from exc
+    db.commit()
+    db.refresh(invoice)
+    audit(
+        db,
+        clinic_id=current_user.clinic_id,
+        user_id=current_user.id,
+        action="CANCEL",
+        resource="invoice",
+        resource_id=invoice.id,
+        details={**_document_audit(invoice), "reason_code": data.reason_code.value},
+        ip_address=_client_ip(request),
+    )
+    return to_response(invoice)
+
+
+@router.post("/{invoice_id}/credit-note", response_model=InvoiceResponse)
+def issue_credit_note(
+    invoice_id: int,
+    data: CreditNoteCreate,
+    current_user: CurrentUser = Depends(require_permission("invoice:write")),
+    db: Session = Depends(get_db),
+    request: Request = None,
+):
+    source = _find_invoice(db, invoice_id, current_user.clinic_id, for_update=True)
+    try:
+        credit_note = create_credit_note(db, source, data.reason, data.lines)
+    except (IssuanceError, SeriesError, TaxConfigurationError) as exc:
+        raise _domain_error(exc) from exc
+    db.commit()
+    db.refresh(credit_note)
+    audit(
+        db,
+        clinic_id=current_user.clinic_id,
+        user_id=current_user.id,
+        action="CREDIT_NOTE",
+        resource="invoice",
+        resource_id=credit_note.id,
+        details={**_document_audit(credit_note), "source_invoice_id": source.id},
+        ip_address=_client_ip(request),
+    )
+    return to_response(credit_note)
+
+
+@router.post("/{invoice_id}/receipt", response_model=InvoiceResponse)
+def issue_receipt(
+    invoice_id: int,
+    data: ReceiptCreate,
+    current_user: CurrentUser = Depends(require_permission("invoice:write")),
+    db: Session = Depends(get_db),
+    request: Request = None,
+):
+    source = _find_invoice(db, invoice_id, current_user.clinic_id, for_update=True)
+    try:
+        receipt = create_receipt(db, source, data.payment_method)
+    except (IssuanceError, SeriesError) as exc:
+        raise _domain_error(exc) from exc
+    db.commit()
+    db.refresh(receipt)
+    audit(
+        db,
+        clinic_id=current_user.clinic_id,
+        user_id=current_user.id,
+        action="RECEIPT",
+        resource="invoice",
+        resource_id=receipt.id,
+        details={**_document_audit(receipt), "source_invoice_id": source.id},
+        ip_address=_client_ip(request),
+    )
+    return to_response(receipt)
+
+
+@router.post("/{invoice_id}/correct", response_model=InvoiceResponse)
+def correct_invoice(
     invoice_id: int,
     current_user: CurrentUser = Depends(require_permission("invoice:write")),
     db: Session = Depends(get_db),
     request: Request = None,
 ):
     invoice = _find_invoice(db, invoice_id, current_user.clinic_id, for_update=True)
-    if invoice.sync_status == InvoiceSyncStatus.SYNCED and invoice.external_reference:
-        return invoice
-    if invoice.status in {InvoiceStatus.CANCELLED, InvoiceStatus.PAID}:
-        raise HTTPException(status_code=409, detail="Faturas em estado terminal não podem ser sincronizadas")
-    if not invoice.quote_id or not invoice.quote_expires_at:
-        raise HTTPException(
-            status_code=409,
-            detail="Calcule uma prévia fiscal no Vendas antes de emitir",
-        )
-    expires_at = invoice.quote_expires_at
-    if expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=UTC)
-    if expires_at <= datetime.now(UTC) and invoice.sync_attempts == 0:
-        _clear_quote(invoice)
-        db.commit()
-        raise HTTPException(status_code=409, detail="A prévia fiscal expirou; calcule uma nova")
-    _hydrate_billing_snapshot(db, invoice)
-    invoice.idempotency_key = invoice.idempotency_key or str(uuid4())
-    db.flush()
     try:
-        adapter = get_billing_adapter()
-        result = adapter.emit_invoice(build_billing_payload(invoice))
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except httpx.HTTPStatusError as exc:
-        code = _provider_error_code(exc)
-        if code in {"QUOTE_NOT_FOUND", "QUOTE_EXPIRED", "QUOTE_MISMATCH", "QUOTE_STALE"}:
-            _clear_quote(invoice)
-            invoice.sync_status = InvoiceSyncStatus.PENDING
-            invoice.last_sync_error = "A prévia fiscal mudou ou expirou"
-            db.commit()
-            raise HTTPException(
-                status_code=409,
-                detail="A prévia fiscal mudou ou expirou; calcule uma nova antes de emitir",
-            ) from exc
-        invoice.sync_status = InvoiceSyncStatus.FAILED
-        invoice.sync_attempts += 1
-        invoice.last_sync_at = utc_now()
-        if _is_definitive_rejection(exc.response.status_code):
-            _clear_quote(invoice)
-            invoice.last_sync_error = "O software de faturação rejeitou o documento; calcule uma nova prévia"
-        else:
-            invoice.last_sync_error = "O software de faturação não aceitou o pedido"
-        db.commit()
-        raise HTTPException(status_code=502, detail=invoice.last_sync_error) from exc
-    except httpx.HTTPError as exc:
-        invoice.sync_status = InvoiceSyncStatus.FAILED
-        invoice.sync_attempts += 1
-        invoice.last_sync_at = utc_now()
-        invoice.last_sync_error = "O software de faturação não aceitou o pedido"
-        db.commit()
-        raise HTTPException(status_code=502, detail=invoice.last_sync_error) from exc
-    invoice.external_reference = result.external_reference
-    invoice.document_number = result.document_number
-    invoice.document_url = result.document_url
-    invoice.series = result.series or invoice.series
-    invoice.sync_status = InvoiceSyncStatus.SYNCED
-    invoice.sync_attempts += 1
-    invoice.last_sync_at = utc_now()
-    invoice.last_sync_error = None
-    invoice.provider_status = result.status
-    invoice.provider_mode = result.mode
-    invoice.issued_at = utc_now()
-    if invoice.document_type.value == "FR":
-        invoice.status = InvoiceStatus.PAID
-        invoice.paid_at = invoice.issued_at
-    elif invoice.status == InvoiceStatus.DRAFT:
-        invoice.status = InvoiceStatus.SENT
+        correction = create_correction(db, invoice)
+    except IssuanceError as exc:
+        raise _domain_error(exc) from exc
     db.commit()
-    db.refresh(invoice)
-    audit(db, clinic_id=current_user.clinic_id, user_id=current_user.id, action="SYNC", resource="invoice", resource_id=invoice.id, details={"external_reference": invoice.external_reference, "adapter": adapter.name}, ip_address=request.client.host if request else None)
-    return invoice
+    db.refresh(correction)
+    audit(
+        db,
+        clinic_id=current_user.clinic_id,
+        user_id=current_user.id,
+        action="CORRECT",
+        resource="invoice",
+        resource_id=correction.id,
+        details={"rejected_invoice_id": invoice.id, "rejected_document_no": invoice.document_number},
+        ip_address=_client_ip(request),
+    )
+    return to_response(correction)
 
 
-def _reconcile(db: Session, invoice: Invoice, user_id: int) -> str | None:
-    try:
-        return reconcile_invoice(db, invoice, user_id=user_id, adapter=get_billing_adapter())
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail="Não foi possível reconciliar com o software de faturação") from exc
+def _agt_status(invoice: Invoice) -> AgtStatusResponse:
+    submission = invoice.agt_submission
+    return AgtStatusResponse(
+        invoice_id=invoice.id,
+        document_number=invoice.document_number,
+        agt_status=invoice.agt_status,
+        agt_errors=invoice.agt_errors,
+        agt_submitted_at=invoice.agt_submitted_at,
+        agt_validated_at=invoice.agt_validated_at,
+        request_id=submission.request_id if submission else None,
+        result_code=submission.result_code if submission else None,
+    )
 
 
-@router.post("/{invoice_id}/reconcile", response_model=InvoiceResponse)
-def reconcile_invoice_payment(
+@router.get("/{invoice_id}/agt-status", response_model=AgtStatusResponse)
+def get_agt_status(
     invoice_id: int,
     current_user: CurrentUser = Depends(require_permission("invoice:read")),
     db: Session = Depends(get_db),
 ):
-    invoice = _find_invoice(db, invoice_id, current_user.clinic_id)
-    if not invoice.external_reference:
-        raise HTTPException(status_code=409, detail="A fatura ainda não foi emitida no software de faturação")
-    _reconcile(db, invoice, current_user.id)
-    db.refresh(invoice)
-    return invoice
+    return _agt_status(_find_invoice(db, invoice_id, current_user.clinic_id))
 
 
-@router.get("/{invoice_id}/sync-status")
-def get_invoice_sync_status(
+@router.post("/{invoice_id}/agt-refresh", response_model=AgtStatusResponse)
+def refresh_agt_status(
     invoice_id: int,
-    current_user: CurrentUser = Depends(require_permission("invoice:read")),
+    current_user: CurrentUser = Depends(require_permission("invoice:write")),
     db: Session = Depends(get_db),
+    request: Request = None,
 ):
     invoice = _find_invoice(db, invoice_id, current_user.clinic_id)
-    external_status = _reconcile(db, invoice, current_user.id) if invoice.external_reference else None
-    return {"invoice_id": invoice.id, "sync_status": invoice.sync_status.value, "external_status": external_status}
+    if not invoice.document_number:
+        raise HTTPException(status_code=409, detail="O documento ainda não foi emitido")
+    previous = invoice.agt_status
+    refresh_invoice(db, invoice)
+    if invoice.agt_status != previous:
+        audit(
+            db,
+            clinic_id=current_user.clinic_id,
+            user_id=current_user.id,
+            action="AGT_REFRESH",
+            resource="invoice",
+            resource_id=invoice.id,
+            details={"from": previous.value, "to": invoice.agt_status.value},
+            ip_address=_client_ip(request),
+        )
+    return _agt_status(invoice)
 
 
 @router.delete("/{invoice_id}")
 def delete_invoice(invoice_id: int, current_user: CurrentUser = Depends(require_permission("invoice:write"))):
-    raise HTTPException(status_code=405, detail="Faturas não podem ser eliminadas; cancele a fatura com um motivo")
+    raise HTTPException(status_code=405, detail="Faturas não podem ser eliminadas; anule o documento com um motivo")

@@ -1,7 +1,7 @@
 import os
 
 os.environ["DATABASE_URL"] = "sqlite:///./test.db"
-os.environ["VENDAS_DEFAULT_VAT_PROFILE_CODE"] = "VAT-STD"
+os.environ["AGT_MODE"] = "mock"
 
 
 from datetime import UTC
@@ -125,7 +125,6 @@ def clinic(db_session):
         phone="123456789",
         email="test@clinic.com",
         nif="5000000000",
-        billing_store_external_id="patas-test-store",
     )
     db_session.add(clinic)
     db_session.commit()
@@ -299,29 +298,110 @@ def invoice(db_session, clinic, owner, appointment):
         clinic_id=clinic.id,
         owner_id=owner.id,
         appointment_id=appointment.id,
-        amount=100.0,
+        amount=Decimal("114.00"),
         status=InvoiceStatus.DRAFT,
         description="Test invoice",
         subtotal=Decimal("100.00"),
-        tax_total=Decimal("0.00"),
+        tax_total=Decimal("14.00"),
         issuer_name=clinic.name,
         issuer_nif=clinic.nif,
-        issuer_store_external_id=clinic.billing_store_external_id,
         customer_name=owner.name,
         customer_nif=owner.nif,
         customer_email=owner.email,
     )
     invoice.lines.append(InvoiceLine(
         clinic_id=clinic.id,
+        line_number=1,
         description="Test invoice",
         quantity=Decimal("1"),
         unit_price=Decimal("100.00"),
-        tax_rate=Decimal("0"),
+        unit_price_base=Decimal("100.00"),
+        tax_code="NOR",
+        tax_rate=Decimal("14"),
         subtotal=Decimal("100.00"),
-        tax_amount=Decimal("0.00"),
-        total=Decimal("100.00"),
+        tax_amount=Decimal("14.00"),
+        total=Decimal("114.00"),
     ))
     db_session.add(invoice)
     db_session.commit()
     db_session.refresh(invoice)
     return invoice
+
+
+@pytest.fixture(scope="session")
+def issuer_keypair():
+    from src.services.agt.keys import generate_rsa_keypair
+
+    return generate_rsa_keypair()
+
+
+def make_fiscal_settings(db_session, clinic_id, keypair, **overrides):
+    from src.core.timezones import utc_now
+    from src.models.fiscal import ClinicFiscalSettings, VatRegime
+    from src.services.agt.keys import encrypt_secret
+
+    private_pem, public_pem = keypair
+    values = {
+        "clinic_id": clinic_id,
+        "enabled": True,
+        "agt_username": "agt-user",
+        "agt_password_enc": encrypt_secret("agt-password"),
+        "private_key_enc": encrypt_secret(private_pem),
+        "public_key_pem": public_pem,
+        "key_generated_at": utc_now(),
+        "vat_regime": VatRegime.GENERAL,
+        "eac_code": "75000",
+        "establishment_number": "1",
+    }
+    values.update(overrides)
+    fiscal = ClinicFiscalSettings(**values)
+    db_session.add(fiscal)
+    db_session.commit()
+    db_session.refresh(fiscal)
+    return fiscal
+
+
+def make_series(db_session, clinic_id, document_type, *, year=None, code=None, first=1, last=1000, status="A"):
+    from src.core.timezones import local_today
+    from src.models.fiscal import FiscalSeries, SeriesStatus
+
+    year = year or local_today().year
+    series = FiscalSeries(
+        clinic_id=clinic_id,
+        document_type=document_type,
+        series_code=code or f"{document_type}{year % 100:02d}T{clinic_id:03d}",
+        series_year=year,
+        contingency=False,
+        establishment_number="1",
+        first_number=first,
+        last_number=last,
+        next_number=first,
+        status=SeriesStatus(status),
+    )
+    db_session.add(series)
+    db_session.commit()
+    db_session.refresh(series)
+    return series
+
+
+@pytest.fixture(scope="function")
+def fiscal_settings(db_session, clinic, issuer_keypair):
+    return make_fiscal_settings(db_session, clinic.id, issuer_keypair)
+
+
+@pytest.fixture(scope="function")
+def fiscal_series(db_session, clinic, fiscal_settings):
+    return {
+        document_type: make_series(db_session, clinic.id, document_type)
+        for document_type in ("FT", "FR", "NC", "RC")
+    }
+
+
+@pytest.fixture(scope="function")
+def mock_agt():
+    from src.services.agt.client import MockAgtClient, set_agt_client
+
+    client = MockAgtClient()
+    set_agt_client(client)
+    yield client
+    set_agt_client(None)

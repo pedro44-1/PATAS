@@ -17,8 +17,8 @@ This boundary owns deployment topology and operational wiring. Application behav
 - The private-LAN pilot publishes only nginx HTTP/80. PostgreSQL, Redis, backend, and frontend stay internal.
 - `migrate` is a one-shot Alembic gate and backend startup depends on its successful completion; runtime startup must not create tables.
 - Backup output stays outside version control; restore requires an explicit confirmation variable and reapplies migrations before restart.
-- `billing-reconciler` reuses the backend image, runs after `migrate`, and needs the database, Redis and Vendas settings; it idles unless `BILLING_RECONCILE_ENABLED=true`.
-- Vendas integration settings and API keys are injected only into the backend and the reconciler; the frontend receives no provider credential.
+- `agt-worker` reuses the backend image, runs `python scripts/agt_worker.py` after `migrate`, needs the database and AGT settings, and idles unless `AGT_WORKER_ENABLED=true`.
+- AGT settings, `FISCAL_KEY_ENCRYPTION_KEY` and the producer private key (mounted read-only from `AGT_SOFTWARE_PRIVATE_KEY_FILE` to `/run/secrets/agt_software_key.pem`) are injected only into the backend and `agt-worker`; the frontend receives no fiscal credential.
 
 ## Work Guidance
 

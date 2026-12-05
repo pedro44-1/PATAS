@@ -1,668 +1,190 @@
+from decimal import Decimal
+
+import pytest
+
+ITEM = {"description": "Consulta", "kind": "SERVICE", "unit": "UN", "quantity": 1, "unit_price": 100}
+
+
+def _create(client, headers, owner, **extra):
+    payload = {"owner_id": owner.id, "items": [ITEM], **extra}
+    response = client.post("/api/v1/invoices/", headers=headers, json=payload)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _issue(client, headers, invoice_id):
+    response = client.post(f"/api/v1/invoices/{invoice_id}/issue", headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 def test_list_invoices_empty(client, vet_headers):
     response = client.get("/api/v1/invoices/", headers=vet_headers)
     assert response.status_code == 200
     assert response.json() == []
 
 
-def test_create_invoice(client, vet_headers, owner):
-    response = client.post("/api/v1/invoices/", headers=vet_headers, json={
-        "owner_id": owner.id,
-        "amount": 2500.0,
-        "description": "Consulta + Vacinação",
-    })
-    assert response.status_code == 200
-    data = response.json()
-    assert data["owner_id"] == owner.id
-    assert data["amount"] == 2500.0
-    assert data["status"] == "draft"
-    assert data["items"][0]["description"] == "Consulta + Vacinação"
-
-
-def test_create_itemized_invoice_calculates_provisional_subtotal(
-    client, vet_headers, owner, appointment
-):
+def test_create_itemized_invoice_computes_iva_locally(client, vet_headers, owner, appointment):
     response = client.post("/api/v1/invoices/", headers=vet_headers, json={
         "owner_id": owner.id,
         "appointment_id": appointment.id,
-        "payment_method": "tpa",
         "items": [
-            {"description": "Consulta", "quantity": 1, "unit_price": 10000, "tax_rate": 0},
-            {"description": "Vacina", "quantity": 2, "unit_price": 2500, "tax_rate": 0},
+            {"description": "Consulta", "quantity": 1, "unit_price": 10000},
+            {"description": "Vacina", "quantity": 2, "unit_price": "2500.10", "tax_code": "RED"},
+            {"description": "Medicamento", "quantity": 1, "unit_price": 1000, "tax_code": "ISE", "tax_exemption_code": "M10"},
         ],
     })
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     data = response.json()
-    assert data["subtotal"] == "15000.00"
-    assert data["tax_total"] == "0.00"
-    assert data["amount"] == 15000.0
-    assert data["customer_nif"] == owner.nif
-    assert len(data["items"]) == 2
-    assert data["items"][0]["kind"] == "SERVICE"
-    assert data["billing_external_id"].startswith("patas-")
-    assert data["idempotency_key"] is None
+    assert data["status"] == "draft"
+    assert data["agt_status"] == "draft"
+    assert data["document_number"] is None
+    assert Decimal(data["subtotal"]) == Decimal("16000.20")
+    assert Decimal(data["tax_total"]) == Decimal("1650.01")
+    assert Decimal(data["amount"]) == Decimal("17650.21")
+    lines = data["items"]
+    assert [line["line_number"] for line in lines] == [1, 2, 3]
+    assert lines[0]["tax_code"] == "NOR" and Decimal(lines[0]["tax_rate"]) == 14
+    assert Decimal(lines[1]["tax_amount"]) == Decimal("250.01")
+    assert lines[2]["tax_exemption_code"] == "M10"
+    assert lines[2]["tax_exemption_mention"].startswith("Isento nos termos da alínea a)")
+    assert lines[0]["tax_exemption_mention"] is None
 
 
-def test_create_invoice_requires_owner_nif(client, vet_headers, owner, db_session):
+def test_simplified_regime_forces_exemption(client, vet_headers, owner, fiscal_settings, db_session):
+    from src.models.fiscal import VatRegime
+
+    fiscal_settings.vat_regime = VatRegime.SIMPLIFIED
+    db_session.commit()
+    data = _create(client, vet_headers, owner)
+    line = data["items"][0]
+    assert line["tax_code"] == "ISE"
+    assert line["tax_exemption_code"] == "M00"
+    assert line["tax_exemption_mention"] == "IVA - Regime Simplificado"
+    assert Decimal(data["tax_total"]) == 0
+
+
+def test_create_invoice_rejects_invalid_tax_configuration(client, vet_headers, owner):
+    response = client.post("/api/v1/invoices/", headers=vet_headers, json={
+        "owner_id": owner.id,
+        "items": [{"description": "Consulta", "quantity": 1, "unit_price": 100, "tax_code": "ISE"}],
+    })
+    assert response.status_code == 422
+    response = client.post("/api/v1/invoices/", headers=vet_headers, json={
+        "owner_id": owner.id,
+        "items": [{"description": "Consulta", "quantity": 1, "unit_price": 100, "tax_exemption_code": "M99"}],
+    })
+    assert response.status_code == 422
+
+
+def test_owner_without_nif_is_anonymous_customer(client, vet_headers, owner, db_session):
     owner.nif = None
     db_session.commit()
-    response = client.post("/api/v1/invoices/", headers=vet_headers, json={
-        "owner_id": owner.id,
-        "items": [{"description": "Consulta", "quantity": 1, "unit_price": 100, "tax_rate": 0}],
-    })
-    assert response.status_code == 422
-    assert "NIF" in response.json()["detail"]
-
-
-def test_create_invoice_rejects_local_tax_calculation(client, vet_headers, owner):
-    response = client.post("/api/v1/invoices/", headers=vet_headers, json={
-        "owner_id": owner.id,
-        "items": [
-            {"description": "Consulta", "quantity": 1, "unit_price": 100, "tax_rate": 14}
-        ],
-    })
-    assert response.status_code == 422
+    data = _create(client, vet_headers, owner)
+    assert data["customer_nif"] is None
 
 
 def test_get_invoice(client, vet_headers, invoice):
     response = client.get(f"/api/v1/invoices/{invoice.id}", headers=vet_headers)
     assert response.status_code == 200
-    assert response.json()["amount"] == 100.0
+    assert Decimal(response.json()["amount"]) == Decimal("114.00")
 
 
 def test_get_invoice_not_found(client, vet_headers):
-    response = client.get("/api/v1/invoices/99999", headers=vet_headers)
-    assert response.status_code == 404
+    assert client.get("/api/v1/invoices/99999", headers=vet_headers).status_code == 404
 
 
-def test_update_draft_invoice(client, vet_headers, invoice):
+def test_update_draft_items_recomputes(client, vet_headers, invoice):
     response = client.patch(f"/api/v1/invoices/{invoice.id}", headers=vet_headers, json={
-        "amount": 150.0,
+        "items": [{"description": "Consulta", "quantity": 3, "unit_price": "33.33"}],
     })
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     data = response.json()
-    assert data["status"] == "draft"
-    assert data["amount"] == 150.0
+    assert Decimal(data["subtotal"]) == Decimal("99.99")
+    assert Decimal(data["tax_total"]) == Decimal("14.00")
+    assert len(data["items"]) == 1
 
 
-def test_invoice_cannot_be_marked_paid_locally(client, vet_headers, invoice):
-    response = client.patch(
-        f"/api/v1/invoices/{invoice.id}",
-        headers=vet_headers,
-        json={"status": "paid"},
+def test_invoice_cannot_be_marked_paid_or_sent_locally(client, vet_headers, invoice):
+    for status in ("paid", "sent"):
+        response = client.patch(f"/api/v1/invoices/{invoice.id}", headers=vet_headers, json={"status": status})
+        assert response.status_code == 422
+
+
+def test_discard_draft_requires_reason(client, vet_headers, invoice):
+    missing = client.patch(f"/api/v1/invoices/{invoice.id}", headers=vet_headers, json={"status": "cancelled"})
+    assert missing.status_code == 422
+    discarded = client.patch(
+        f"/api/v1/invoices/{invoice.id}", headers=vet_headers,
+        json={"status": "cancelled", "reason": "Criada por engano"},
     )
-    assert response.status_code == 409
-    assert "software de faturação" in response.json()["detail"]
-
-
-def test_sync_invoice_uses_mock_adapter(client, vet_headers, invoice, db_session):
-    import json
-
-    from src.models.audit_log import AuditLog
-
-    preview = client.post(f"/api/v1/invoices/{invoice.id}/preview", headers=vet_headers)
-    assert preview.status_code == 200
-    assert preview.json()["quote_payable"] == "100.00"
-    assert preview.json()["quote_id"] != preview.json()["idempotency_key"]
-    preview_audit = db_session.query(AuditLog).filter(
-        AuditLog.resource == "invoice",
-        AuditLog.resource_id == invoice.id,
-        AuditLog.action == "PREVIEW",
-    ).one()
-    audit_details = json.loads(preview_audit.details)
-    assert set(audit_details) == {"quote_id", "sync_status"}
-    response = client.post(f"/api/v1/invoices/{invoice.id}/sync", headers=vet_headers)
-    assert response.status_code == 200
-    data = response.json()
-    assert data["status"] == "sent"
-    assert data["sync_status"] == "synced"
-    assert data["external_reference"].startswith("mock-patas-")
-    assert data["document_number"].startswith("MOCK-")
-    assert data["series"] == "MOCK"
-    assert data["provider_mode"] == "TRAINING"
-    assert data["provider_status"] == "sent"
-    assert data["sync_attempts"] == 1
-
-    status_response = client.get(f"/api/v1/invoices/{invoice.id}/sync-status", headers=vet_headers)
-    assert status_response.status_code == 200
-    assert status_response.json()["external_status"] == "sent"
-
-
-def test_sync_invoice_persists_vendas_series_uuid(client, vet_headers, invoice, db_session, monkeypatch):
-    from src.models.invoice import Invoice
-    from src.services.billing import BillingSyncResult
-
-    series_id = "6246c22b-0501-4687-bdaa-8551e88ae493"
-    assert Invoice.__table__.columns["series"].type.length >= len(series_id)
-    preview = client.post(f"/api/v1/invoices/{invoice.id}/preview", headers=vet_headers)
-    assert preview.status_code == 200
-
-    class VendasAdapter:
-        name = "vendas"
-
-        def emit_invoice(self, payload):
-            return BillingSyncResult(
-                external_reference="3417736c-216c-4468-b605-35992f214100",
-                status="ISSUED",
-                document_number="FT ENSAIO/2",
-                series=series_id,
-                mode="TRAINING",
-            )
-
-    monkeypatch.setattr("src.api.invoices.get_billing_adapter", lambda: VendasAdapter())
-    response = client.post(f"/api/v1/invoices/{invoice.id}/sync", headers=vet_headers)
-    assert response.status_code == 200
-    assert response.json()["series"] == series_id
-    assert response.json()["document_number"] == "FT ENSAIO/2"
-    db_session.expire_all()
-    assert db_session.get(Invoice, invoice.id).series == series_id
-
-
-def test_vendas_payload_maps_ft_without_payment(invoice):
-    from src.services.billing import build_billing_payload
-
-    invoice.quote_id = "00000000-0000-4000-8000-000000000001"
-    invoice.quote_payable = 100
-    invoice.idempotency_key = "00000000-0000-4000-8000-000000000002"
-    payload = build_billing_payload(invoice)
-    data = payload.to_vendas_dict()
-    assert data["externalId"] == f"patas-{invoice.clinic_id}-invoice-{invoice.id}"
-    assert data["storeExternalId"] == "patas-test-store"
-    assert data["type"] == "FT"
-    assert data["quoteId"] == invoice.quote_id
-    assert data["customer"]["taxId"] == invoice.customer_nif
-    assert data["lines"][0]["kind"] == "SERVICE"
-    assert "payment" not in data
-    assert len(payload.idempotency_key) == 36
-
-
-def test_vendas_adapter_uses_bearer_and_persisted_idempotency(invoice, monkeypatch):
-    from src.core.config import settings
-    from src.services.billing import VendasBillingAdapter, build_billing_payload
-
-    captured = {}
-
-    class Response:
-        def raise_for_status(self):
-            return None
-
-        def json(self):
-            return {
-                "invoice": {
-                    "id": "vendas-1",
-                    "state": "ISSUED",
-                    "reference": "FT 2026/1",
-                    "number": "2026/1",
-                    "seriesId": "series-a",
-                    "mode": "TRAINING",
-                },
-                "meta": {},
-            }
-
-    def fake_post(url, *, json, headers, timeout):
-        captured.update(url=url, json=json, headers=headers, timeout=timeout)
-        return Response()
-
-    monkeypatch.setattr(settings, "VENDAS_BASE_URL", "http://vendas.test")
-    monkeypatch.setattr(settings, "VENDAS_API_KEY", type(settings.VENDAS_API_KEY)("secret"))
-    monkeypatch.setattr(settings, "VENDAS_OPERATION_TYPE", "NORMAL")
-    monkeypatch.setattr("src.services.billing.httpx.post", fake_post)
-    invoice.quote_id = "00000000-0000-4000-8000-000000000001"
-    invoice.quote_payable = 100
-    invoice.idempotency_key = "00000000-0000-4000-8000-000000000002"
-    payload = build_billing_payload(invoice)
-    result = VendasBillingAdapter().emit_invoice(payload)
-    assert captured["url"].endswith("/api/integrations/v1/invoices")
-    assert captured["headers"]["Authorization"] == "Bearer secret"
-    assert captured["headers"]["Idempotency-Key"] == payload.idempotency_key
-    assert captured["json"]["externalId"] == payload.external_id
-    assert captured["json"]["lines"][0]["operationType"] == "NORMAL"
-    assert captured["json"]["lines"][0]["quantity"] == "1.000"
-    assert captured["json"]["lines"][0]["unitPrice"] == "100.00"
-    assert captured["json"]["lines"][0]["code"].startswith("PATAS-SERVICE-")
-    assert captured["json"]["lines"][0]["vatProfileCode"] == "VAT-STD"
-    assert captured["json"]["externalReference"] == f"appointment-{invoice.appointment_id}"
-    assert captured["json"]["notes"] == invoice.description
-    assert result.external_reference == "vendas-1"
-    assert result.mode == "TRAINING"
-    assert result.status == "ISSUED"
-    assert result.series == "series-a"
-    assert result.document_number == "FT 2026/1"
-
-
-def test_vendas_preview_uses_strict_contract(invoice, monkeypatch):
-    from src.core.config import settings
-    from src.services.billing import VendasBillingAdapter, build_billing_preview_payload
-
-    captured = {}
-
-    class Response:
-        def raise_for_status(self):
-            return None
-
-        def json(self):
-            return {
-                "quote": {
-                    "id": "00000000-0000-4000-8000-000000000010",
-                    "expiresAt": "2026-09-29T12:10:00+00:00",
-                    "vatConfigurationVersion": "vat-v3",
-                    "calculationDigest": "digest-1",
-                },
-                "totals": {"payable": 114},
-                "meta": {"mode": "TRAINING"},
-            }
-
-    def fake_post(url, *, json, headers, timeout):
-        captured.update(url=url, json=json, headers=headers, timeout=timeout)
-        return Response()
-
-    monkeypatch.setattr(settings, "VENDAS_BASE_URL", "http://vendas.test")
-    monkeypatch.setattr(settings, "VENDAS_API_KEY", type(settings.VENDAS_API_KEY)("secret"))
-    monkeypatch.setattr(settings, "VENDAS_OPERATION_TYPE", "NORMAL")
-    monkeypatch.setattr("src.services.billing.httpx.post", fake_post)
-    key = "00000000-0000-4000-8000-000000000010"
-    result = VendasBillingAdapter().preview_invoice(
-        build_billing_preview_payload(invoice), key
-    )
-
-    assert captured["url"].endswith("/api/integrations/v1/invoices/preview")
-    assert captured["headers"]["Authorization"] == "Bearer secret"
-    assert captured["headers"]["Idempotency-Key"] == key
-    assert set(captured["json"]) == {
-        "externalId", "storeExternalId", "documentDate", "lines"
-    }
-    assert "customer" not in captured["json"]
-    assert captured["json"]["lines"][0]["quantity"] == "1.000"
-    assert captured["json"]["lines"][0]["unitPrice"] == "100.00"
-    assert captured["json"]["lines"][0]["vatProfileCode"] == "VAT-STD"
-    assert result.quote_id == key
-    assert result.payable == 114
-
-
-def test_vendas_status_reads_nested_invoice(monkeypatch):
-    from src.core.config import settings
-    from src.services.billing import VendasBillingAdapter
-
-    class Response:
-        def raise_for_status(self):
-            return None
-
-        def json(self):
-            return {"invoice": {"id": "vendas-1", "state": "ISSUED"}, "meta": {}}
-
-    monkeypatch.setattr(settings, "VENDAS_BASE_URL", "http://vendas.test")
-    monkeypatch.setattr(settings, "VENDAS_API_KEY", type(settings.VENDAS_API_KEY)("secret"))
-    monkeypatch.setattr("src.services.billing.httpx.get", lambda *args, **kwargs: Response())
-
-    assert VendasBillingAdapter().get_status("vendas-1") == "ISSUED"
-
-
-def test_fr_tender_uses_exact_quoted_payable(invoice):
-    from decimal import Decimal
-
-    from src.models.invoice import InvoiceDocumentType, PaymentMethod
-    from src.services.billing import build_billing_payload
-
-    invoice.document_type = InvoiceDocumentType.INVOICE_RECEIPT
-    invoice.payment_method = PaymentMethod.BANK_TRANSFER
-    invoice.quote_id = "00000000-0000-4000-8000-000000000001"
-    invoice.quote_payable = Decimal("114.37")
-    invoice.idempotency_key = "00000000-0000-4000-8000-000000000002"
-
-    data = build_billing_payload(invoice).to_vendas_dict()
-
-    assert data["payment"]["tenders"] == [
-        {"method": "TRANSFER", "amount": "114.37"}
-    ]
-
-
-def test_generated_catalog_code_is_stable_across_invoice_lines():
-    from src.models.invoice import InvoiceLine, InvoiceLineKind
-    from src.services.billing import _stable_line_code, _stable_product_external_id
-
-    first = InvoiceLine(
-        id=1, clinic_id=7, kind=InvoiceLineKind.SERVICE, description="Consulta geral"
-    )
-    second = InvoiceLine(
-        id=999, clinic_id=7, kind=InvoiceLineKind.SERVICE, description="Consulta geral"
-    )
-
-    assert _stable_line_code(first) == _stable_line_code(second)
-    assert len(_stable_line_code(first)) <= 64
-    code = _stable_line_code(first)
-    assert _stable_product_external_id(first, code) == _stable_product_external_id(
-        second, code
-    )
-
-
-def test_provider_failure_is_safe_and_retryable(client, vet_headers, owner, monkeypatch):
-    import httpx
-
-    class FailingAdapter:
-        name = "vendas"
-
-        def emit_invoice(self, payload):
-            raise httpx.ConnectError("provider unavailable")
-
-    created = client.post("/api/v1/invoices/", headers=vet_headers, json={
-        "owner_id": owner.id,
-        "items": [{"description": "Consulta", "kind": "SERVICE", "unit": "UN", "quantity": 1, "unit_price": 100, "tax_rate": 0}],
-    })
-    preview = client.post(
-        f"/api/v1/invoices/{created.json()['id']}/preview", headers=vet_headers
-    )
-    assert preview.status_code == 200
-    monkeypatch.setattr("src.api.invoices.get_billing_adapter", lambda: FailingAdapter())
-    response = client.post(f"/api/v1/invoices/{created.json()['id']}/sync", headers=vet_headers)
-    assert response.status_code == 502
-    assert "faturação" in response.json()["detail"]
-    stored = client.get(f"/api/v1/invoices/{created.json()['id']}", headers=vet_headers).json()
-    assert stored["status"] == "draft"
-    assert stored["sync_status"] == "failed"
-    assert stored["sync_attempts"] == 1
-    assert stored["idempotency_key"] == preview.json()["idempotency_key"]
-    recalculation = client.post(
-        f"/api/v1/invoices/{created.json()['id']}/preview", headers=vet_headers
-    )
-    assert recalculation.status_code == 409
-
-
-def test_timeout_retry_keeps_emission_key_even_after_quote_expiry(
-    client, vet_headers, invoice, db_session, monkeypatch
-):
-    import httpx
-
-    from src.services.billing import MockBillingAdapter
-
-    preview = client.post(f"/api/v1/invoices/{invoice.id}/preview", headers=vet_headers)
-    emission_key = preview.json()["idempotency_key"]
-
-    class FailingAdapter:
-        name = "vendas"
-
-        def emit_invoice(self, payload):
-            raise httpx.ReadTimeout("uncertain provider result")
-
-    monkeypatch.setattr("src.api.invoices.get_billing_adapter", lambda: FailingAdapter())
-    failed = client.post(f"/api/v1/invoices/{invoice.id}/sync", headers=vet_headers)
-    assert failed.status_code == 502
-    db_session.refresh(invoice)
-    invoice.quote_expires_at = invoice.created_at
-    db_session.commit()
-
-    monkeypatch.setattr("src.api.invoices.get_billing_adapter", lambda: MockBillingAdapter())
-    retried = client.post(f"/api/v1/invoices/{invoice.id}/sync", headers=vet_headers)
-
-    assert retried.status_code == 200
-    assert retried.json()["idempotency_key"] == emission_key
-
-
-def test_preview_reports_missing_vat_profile(client, vet_headers, invoice, monkeypatch):
-    import httpx
-
-    class Adapter:
-        name = "vendas"
-
-        def preview_invoice(self, payload, idempotency_key):
-            response = httpx.Response(
-                422,
-                json={"code": "VAT_PROFILE_REQUIRED"},
-                request=httpx.Request("POST", "http://vendas.test/preview"),
-            )
-            raise httpx.HTTPStatusError(
-                "invalid VAT profile", request=response.request, response=response
-            )
-
-    monkeypatch.setattr("src.api.invoices.get_billing_adapter", lambda: Adapter())
-    response = client.post(f"/api/v1/invoices/{invoice.id}/preview", headers=vet_headers)
-    assert response.status_code == 422
-    assert "perfil de IVA" in response.json()["detail"]
-
-
-def test_stale_quote_is_cleared_before_retry(client, vet_headers, invoice, monkeypatch):
-    import httpx
-
-    preview = client.post(f"/api/v1/invoices/{invoice.id}/preview", headers=vet_headers)
-    assert preview.status_code == 200
-
-    class Adapter:
-        name = "vendas"
-
-        def emit_invoice(self, payload):
-            response = httpx.Response(
-                409,
-                json={"code": "QUOTE_STALE"},
-                request=httpx.Request("POST", "http://vendas.test/invoices"),
-            )
-            raise httpx.HTTPStatusError(
-                "stale quote", request=response.request, response=response
-            )
-
-    monkeypatch.setattr("src.api.invoices.get_billing_adapter", lambda: Adapter())
-    response = client.post(f"/api/v1/invoices/{invoice.id}/sync", headers=vet_headers)
-    assert response.status_code == 409
-    stored = client.get(f"/api/v1/invoices/{invoice.id}", headers=vet_headers).json()
-    assert stored["status"] == "draft"
-    assert stored["quote_id"] is None
-    assert stored["idempotency_key"] is None
-
-
-def test_fr_sync_uses_provider_quote_and_becomes_paid(client, vet_headers, owner):
-    created = client.post("/api/v1/invoices/", headers=vet_headers, json={
-        "owner_id": owner.id,
-        "document_type": "FR",
-        "payment_method": "bank-transfer",
-        "items": [{"description": "Consulta", "kind": "SERVICE", "unit": "UN", "quantity": 1, "unit_price": 100, "tax_rate": 0}],
-    })
-    assert created.status_code == 200
-    preview = client.post(
-        f"/api/v1/invoices/{created.json()['id']}/preview", headers=vet_headers
-    )
-    assert preview.status_code == 200
-    synced = client.post(f"/api/v1/invoices/{created.json()['id']}/sync", headers=vet_headers)
-    assert synced.status_code == 200
-    assert synced.json()["status"] == "paid"
-    assert synced.json()["paid_at"] is not None
-    replay = client.post(f"/api/v1/invoices/{created.json()['id']}/sync", headers=vet_headers)
-    assert replay.status_code == 200
-    assert replay.json()["external_reference"] == synced.json()["external_reference"]
-    assert replay.json()["sync_attempts"] == synced.json()["sync_attempts"]
-
-
-def test_fr_cash_requires_vendas_cash_session(client, vet_headers, owner):
-    created = client.post("/api/v1/invoices/", headers=vet_headers, json={
-        "owner_id": owner.id,
-        "document_type": "FR",
-        "payment_method": "cash",
-        "items": [{"description": "Consulta", "kind": "SERVICE", "unit": "UN", "quantity": 1, "unit_price": 100, "tax_rate": 0}],
-    })
-    preview = client.post(
-        f"/api/v1/invoices/{created.json()['id']}/preview", headers=vet_headers
-    )
-    assert preview.status_code == 200
-    response = client.post(f"/api/v1/invoices/{created.json()['id']}/sync", headers=vet_headers)
-    assert response.status_code == 422
-    assert "sessão de caixa" in response.json()["detail"]
+    assert discarded.status_code == 200
+    assert discarded.json()["status"] == "cancelled"
+    assert client.post(f"/api/v1/invoices/{invoice.id}/issue", headers=vet_headers).status_code == 409
 
 
 def test_fr_requires_payment_method(client, vet_headers, owner):
     response = client.post("/api/v1/invoices/", headers=vet_headers, json={
-        "owner_id": owner.id,
-        "document_type": "FR",
-        "items": [{"description": "Consulta", "kind": "SERVICE", "unit": "UN", "quantity": 1, "unit_price": 100, "tax_rate": 0}],
+        "owner_id": owner.id, "document_type": "FR", "items": [ITEM],
     })
     assert response.status_code == 422
 
 
 def test_invoice_rejects_mismatched_appointment_owner(client, vet_headers, appointment, clinic, db_session):
     from src.models.owner import Owner
+
     other_owner = Owner(clinic_id=clinic.id, name="Other Owner")
     db_session.add(other_owner)
     db_session.commit()
     response = client.post("/api/v1/invoices/", headers=vet_headers, json={
-        "owner_id": other_owner.id,
-        "appointment_id": appointment.id,
-        "amount": 100,
+        "owner_id": other_owner.id, "appointment_id": appointment.id, "items": [ITEM],
     })
     assert response.status_code == 422
 
 
-def test_delete_invoice(client, vet_headers, invoice):
-    response = client.delete(f"/api/v1/invoices/{invoice.id}", headers=vet_headers)
-    assert response.status_code == 405
-    response = client.get(f"/api/v1/invoices/{invoice.id}", headers=vet_headers)
-    assert response.status_code == 200
+def test_delete_invoice_is_not_allowed(client, vet_headers, invoice):
+    assert client.delete(f"/api/v1/invoices/{invoice.id}", headers=vet_headers).status_code == 405
+    assert client.get(f"/api/v1/invoices/{invoice.id}", headers=vet_headers).status_code == 200
 
 
-def test_receptionist_can_create_invoice(client, receptionist_headers, owner):
-    response = client.post("/api/v1/invoices/", headers=receptionist_headers, json={
-        "owner_id": owner.id,
-        "amount": 100.0,
-    })
-    assert response.status_code == 200
-
-
-def test_cancel_invoice_requires_reason_and_is_terminal(client, vet_headers, invoice):
-    missing_reason = client.patch(
-        f"/api/v1/invoices/{invoice.id}",
-        headers=vet_headers,
-        json={"status": "cancelled"},
-    )
-    assert missing_reason.status_code == 422
-    cancelled = client.patch(
-        f"/api/v1/invoices/{invoice.id}",
-        headers=vet_headers,
-        json={"status": "cancelled", "reason": "Emitida por engano"},
-    )
-    assert cancelled.status_code == 200
-    assert cancelled.json()["status"] == "cancelled"
-    assert client.patch(
-        f"/api/v1/invoices/{invoice.id}",
-        headers=vet_headers,
-        json={"status": "paid"},
-    ).status_code == 409
-    assert client.post(
-        f"/api/v1/invoices/{invoice.id}/sync",
-        headers=vet_headers,
-    ).status_code == 409
-
-
-def test_cannot_cancel_document_already_issued_by_provider(client, vet_headers, invoice):
-    preview = client.post(f"/api/v1/invoices/{invoice.id}/preview", headers=vet_headers)
-    assert preview.status_code == 200
-    synced = client.post(f"/api/v1/invoices/{invoice.id}/sync", headers=vet_headers)
-    assert synced.status_code == 200
-    response = client.patch(
-        f"/api/v1/invoices/{invoice.id}",
-        headers=vet_headers,
-        json={"status": "cancelled", "reason": "Correção"},
-    )
-    assert response.status_code == 409
-    assert "Vendas" in response.json()["detail"]
-
-
-def test_sync_backfills_stable_identifiers_for_legacy_draft(
-    client, vet_headers, invoice, db_session
-):
-    invoice.billing_external_id = None
-    invoice.idempotency_key = None
-    invoice.issuer_store_external_id = None
-    db_session.commit()
-
-    response = client.post(f"/api/v1/invoices/{invoice.id}/preview", headers=vet_headers)
-
-    assert response.status_code == 200
-    data = response.json()
-    assert data["billing_external_id"] == f"patas-{invoice.clinic_id}-invoice-{invoice.id}"
-    assert len(data["idempotency_key"]) == 36
-    assert data["issuer_store_external_id"] == "patas-test-store"
-
-
-def test_receptionist_can_read_invoices(client, receptionist_headers, invoice):
-    response = client.get("/api/v1/invoices/", headers=receptionist_headers)
-    assert response.status_code == 200
-    ids = [i["id"] for i in response.json()]
-    assert invoice.id in ids
+def test_receptionist_can_create_and_read_invoices(client, receptionist_headers, owner):
+    created = _create(client, receptionist_headers, owner)
+    listed = client.get("/api/v1/invoices/", headers=receptionist_headers)
+    assert created["id"] in [item["id"] for item in listed.json()]
 
 
 def test_invoices_scoped_by_clinic(client, vet_headers, invoice, db_session):
     from src.models.clinic import Clinic
     from src.models.invoice import Invoice
+
     other_clinic = Clinic(name="Other Clinic")
     db_session.add(other_clinic)
     db_session.commit()
-    other_invoice = Invoice(
-        clinic_id=other_clinic.id,
-        owner_id=invoice.owner_id,
-        amount=500.0,
-    )
+    other_invoice = Invoice(clinic_id=other_clinic.id, owner_id=invoice.owner_id, amount=500)
     db_session.add(other_invoice)
     db_session.commit()
 
-    response = client.get("/api/v1/invoices/", headers=vet_headers)
-    ids = [i["id"] for i in response.json()]
+    ids = [i["id"] for i in client.get("/api/v1/invoices/", headers=vet_headers).json()]
     assert invoice.id in ids
     assert other_invoice.id not in ids
-
-
-def test_admin_can_update_clinic_nif(client, admin_headers):
-    response = client.patch("/api/v1/clinics/me", headers=admin_headers, json={"nif": "5000998877"})
-    assert response.status_code == 200
-    assert response.json()["nif"] == "5000998877"
-
-
-def test_draft_change_after_preview_clears_quote(client, vet_headers, invoice):
-    preview = client.post(f"/api/v1/invoices/{invoice.id}/preview", headers=vet_headers)
-    assert preview.status_code == 200
-    assert preview.json()["quote_id"]
-
-    updated = client.patch(f"/api/v1/invoices/{invoice.id}", headers=vet_headers, json={"amount": 250})
-    assert updated.status_code == 200
-    assert updated.json()["quote_id"] is None
-    assert updated.json()["idempotency_key"] is None
-
-    blocked = client.post(f"/api/v1/invoices/{invoice.id}/sync", headers=vet_headers)
-    assert blocked.status_code == 409
-
-
-def test_draft_with_pending_emission_cannot_change(client, vet_headers, invoice, monkeypatch):
-    import httpx
-
-    class FailingAdapter:
-        name = "vendas"
-
-        def emit_invoice(self, payload):
-            raise httpx.ReadTimeout("uncertain provider result")
-
-    assert client.post(f"/api/v1/invoices/{invoice.id}/preview", headers=vet_headers).status_code == 200
-    monkeypatch.setattr("src.api.invoices.get_billing_adapter", lambda: FailingAdapter())
-    assert client.post(f"/api/v1/invoices/{invoice.id}/sync", headers=vet_headers).status_code == 502
-
-    response = client.patch(f"/api/v1/invoices/{invoice.id}", headers=vet_headers, json={"amount": 250})
-    assert response.status_code == 409
-    stored = client.get(f"/api/v1/invoices/{invoice.id}", headers=vet_headers).json()
-    assert stored["idempotency_key"]
-    assert float(stored["amount"]) == 100.0
-
-
-def test_draft_cannot_be_marked_sent_without_provider(client, vet_headers, invoice):
-    response = client.patch(f"/api/v1/invoices/{invoice.id}", headers=vet_headers, json={"status": "sent"})
-    assert response.status_code == 409
+    for path in ("", "/agt-status"):
+        assert client.get(f"/api/v1/invoices/{other_invoice.id}{path}", headers=vet_headers).status_code == 404
+    for action in ("issue", "agt-refresh", "correct"):
+        assert client.post(f"/api/v1/invoices/{other_invoice.id}/{action}", headers=vet_headers).status_code == 404
+    assert client.post(
+        f"/api/v1/invoices/{other_invoice.id}/cancel", headers=vet_headers,
+        json={"reason_code": "I", "reason": "Cliente errado"},
+    ).status_code == 404
 
 
 def test_appointment_accepts_only_one_active_invoice(client, vet_headers, invoice, owner):
-    payload = {
-        "owner_id": owner.id,
-        "appointment_id": invoice.appointment_id,
-        "items": [{"description": "Consulta", "kind": "SERVICE", "unit": "UN", "quantity": 1, "unit_price": 100, "tax_rate": 0}],
-    }
-    duplicate = client.post("/api/v1/invoices/", headers=vet_headers, json=payload)
-    assert duplicate.status_code == 409
-
-    cancelled = client.patch(
+    payload = {"owner_id": owner.id, "appointment_id": invoice.appointment_id, "items": [ITEM]}
+    assert client.post("/api/v1/invoices/", headers=vet_headers, json=payload).status_code == 409
+    discarded = client.patch(
         f"/api/v1/invoices/{invoice.id}", headers=vet_headers,
         json={"status": "cancelled", "reason": "Emitida por engano"},
     )
-    assert cancelled.status_code == 200
+    assert discarded.status_code == 200
     assert client.post("/api/v1/invoices/", headers=vet_headers, json=payload).status_code == 200
 
 
@@ -672,104 +194,291 @@ def test_cancelled_appointment_cannot_be_invoiced(client, vet_headers, appointme
     appointment.status = AppointmentStatus.CANCELLED
     db_session.commit()
     response = client.post("/api/v1/invoices/", headers=vet_headers, json={
-        "owner_id": owner.id,
-        "appointment_id": appointment.id,
-        "items": [{"description": "Consulta", "kind": "SERVICE", "unit": "UN", "quantity": 1, "unit_price": 100, "tax_rate": 0}],
+        "owner_id": owner.id, "appointment_id": appointment.id, "items": [ITEM],
     })
     assert response.status_code == 409
 
 
-def test_definitive_provider_rejection_allows_new_preview(client, vet_headers, invoice, monkeypatch):
-    import httpx
-
-    class RejectingAdapter:
-        name = "vendas"
-
-        def emit_invoice(self, payload):
-            response = httpx.Response(
-                422,
-                json={"code": "CUSTOMER_INVALID"},
-                request=httpx.Request("POST", "http://vendas.test/invoices"),
-            )
-            raise httpx.HTTPStatusError("invalid", request=response.request, response=response)
-
-    assert client.post(f"/api/v1/invoices/{invoice.id}/preview", headers=vet_headers).status_code == 200
-    monkeypatch.setattr("src.api.invoices.get_billing_adapter", lambda: RejectingAdapter())
-    failed = client.post(f"/api/v1/invoices/{invoice.id}/sync", headers=vet_headers)
-    assert failed.status_code == 502
-    stored = client.get(f"/api/v1/invoices/{invoice.id}", headers=vet_headers).json()
-    assert stored["sync_status"] == "failed"
-    assert stored["idempotency_key"] is None
-    assert stored["last_sync_error"]
-
-    monkeypatch.undo()
-    assert client.post(f"/api/v1/invoices/{invoice.id}/preview", headers=vet_headers).status_code == 200
-
-
-def test_list_invoices_filters_by_pet_and_query(client, vet_headers, invoice, pet, db_session):
+def test_list_invoices_filters(client, vet_headers, invoice, pet, owner, fiscal_series):
     by_pet = client.get("/api/v1/invoices/", headers=vet_headers, params={"pet_id": pet.id})
     assert [item["id"] for item in by_pet.json()] == [invoice.id]
     assert by_pet.headers["X-Total-Count"] == "1"
-    other_pet = client.get("/api/v1/invoices/", headers=vet_headers, params={"pet_id": pet.id + 999})
-    assert other_pet.json() == []
+    assert client.get("/api/v1/invoices/", headers=vet_headers, params={"pet_id": pet.id + 999}).json() == []
     by_owner_name = client.get("/api/v1/invoices/", headers=vet_headers, params={"q": "Test Owner"})
     assert [item["id"] for item in by_owner_name.json()] == [invoice.id]
 
-
-def test_preview_refreshes_customer_snapshot_from_owner(client, vet_headers, invoice, owner, db_session):
-    owner.nif = "5499999999"
-    db_session.commit()
-    preview = client.post(f"/api/v1/invoices/{invoice.id}/preview", headers=vet_headers)
-    assert preview.status_code == 200
-    assert preview.json()["customer_nif"] == "5499999999"
-
-
-def test_reconcile_marks_issued_ft_paid(client, vet_headers, invoice, monkeypatch):
-    from src.services.billing import MockBillingAdapter
-
-    assert client.post(f"/api/v1/invoices/{invoice.id}/preview", headers=vet_headers).status_code == 200
-    issued = client.post(f"/api/v1/invoices/{invoice.id}/sync", headers=vet_headers)
-    assert issued.json()["status"] == "sent"
-
-    class PaidAdapter(MockBillingAdapter):
-        def get_status(self, external_reference):
-            return "paid"
-
-    monkeypatch.setattr("src.api.invoices.get_billing_adapter", lambda: PaidAdapter())
-    reconciled = client.post(f"/api/v1/invoices/{invoice.id}/reconcile", headers=vet_headers)
-    assert reconciled.status_code == 200
-    assert reconciled.json()["status"] == "paid"
-    assert reconciled.json()["provider_status"] == "paid"
+    fr = _create(client, vet_headers, owner, document_type="FR", payment_method="cash")
+    _issue(client, vet_headers, fr["id"])
+    by_type = client.get("/api/v1/invoices/", headers=vet_headers, params={"document_type": "FR"}).json()
+    assert [item["id"] for item in by_type] == [fr["id"]]
+    pending = client.get("/api/v1/invoices/", headers=vet_headers, params={"agt_status": "pending"}).json()
+    assert [item["id"] for item in pending] == [fr["id"]]
+    by_number = client.get("/api/v1/invoices/", headers=vet_headers, params={"q": "FR "}).json()
+    assert [item["id"] for item in by_number] == [fr["id"]]
 
 
-def test_reconcile_requires_issued_document(client, receptionist_headers, invoice):
-    response = client.post(f"/api/v1/invoices/{invoice.id}/reconcile", headers=receptionist_headers)
+@pytest.mark.parametrize(
+    ("setup", "expected"),
+    [
+        ("no_settings", "não está configurada"),
+        ("disabled", "desactivada"),
+        ("no_key", "chave"),
+        ("no_nif", "NIF"),
+        ("no_series", "série"),
+        ("wrong_year", "série"),
+    ],
+)
+def test_issue_requires_fiscal_configuration(
+    client, vet_headers, invoice, clinic, db_session, issuer_keypair, setup, expected
+):
+    from conftest import make_fiscal_settings, make_series
+
+    from src.core.timezones import local_today
+
+    if setup != "no_settings":
+        overrides = {}
+        if setup == "disabled":
+            overrides["enabled"] = False
+        if setup == "no_key":
+            overrides["private_key_enc"] = None
+        make_fiscal_settings(db_session, clinic.id, issuer_keypair, **overrides)
+    if setup == "no_nif":
+        clinic.nif = None
+        db_session.commit()
+    if setup not in {"no_series", "wrong_year"}:
+        make_series(db_session, clinic.id, "FT")
+    if setup == "wrong_year":
+        make_series(db_session, clinic.id, "FT", year=local_today().year - 1)
+    response = client.post(f"/api/v1/invoices/{invoice.id}/issue", headers=vet_headers)
+    assert response.status_code == 409, response.text
+    assert expected in response.json()["detail"]
+    stored = client.get(f"/api/v1/invoices/{invoice.id}", headers=vet_headers).json()
+    assert stored["status"] == "draft"
+    assert stored["document_number"] is None
+
+
+def test_issue_ft_allocates_number_and_signs(client, vet_headers, invoice, fiscal_series, fiscal_settings, db_session):
+    from src.models.audit_log import AuditLog
+    from src.models.invoice import Invoice
+    from src.services.agt.payload import document_signature_fields
+    from src.services.agt.signing import signing_payload, verify_jws
+
+    data = _issue(client, vet_headers, invoice.id)
+    series = fiscal_series["FT"]
+    assert data["status"] == "sent"
+    assert data["agt_status"] == "pending"
+    assert data["document_number"] == f"FT {series.series_code}/1"
+    assert data["sequence_number"] == 1
+    assert data["eac_code"] == "75000"
+    assert data["system_entry_date"] and data["issued_at"]
+    assert "document_signature" not in data
+
+    stored = db_session.get(Invoice, invoice.id)
+    db_session.refresh(stored)
+    payload = verify_jws(stored.document_signature, fiscal_settings.public_key_pem)
+    assert payload == __import__("json").loads(signing_payload(document_signature_fields(stored)))
+    assert list(payload) == [
+        "documentNo", "taxRegistrationNumber", "documentType", "documentDate",
+        "customerTaxID", "customerCountry", "companyName", "documentTotals",
+    ]
+    assert payload["documentTotals"] == {"taxPayable": "14.00", "netTotal": "100.00", "grossTotal": "114.00"}
+
+    second = _issue(client, vet_headers, _create(client, vet_headers, stored.owner)["id"])
+    assert second["document_number"] == f"FT {series.series_code}/2"
+    assert client.post(f"/api/v1/invoices/{invoice.id}/issue", headers=vet_headers).status_code == 409
+    assert client.patch(f"/api/v1/invoices/{invoice.id}", headers=vet_headers, json={"description": "x"}).status_code == 409
+    audit = db_session.query(AuditLog).filter(AuditLog.action == "ISSUE", AuditLog.resource_id == invoice.id).one()
+    assert "signature" not in audit.details.lower()
+
+
+def test_issue_fr_is_paid(client, vet_headers, owner, fiscal_series):
+    fr = _create(client, vet_headers, owner, document_type="FR", payment_method="tpa")
+    data = _issue(client, vet_headers, fr["id"])
+    assert data["status"] == "paid"
+    assert data["paid_at"] is not None
+    assert data["document_number"].startswith("FR ")
+
+
+def test_receipt_pays_ft(client, vet_headers, invoice, fiscal_series):
+    _issue(client, vet_headers, invoice.id)
+    response = client.post(f"/api/v1/invoices/{invoice.id}/receipt", headers=vet_headers, json={"payment_method": "cash"})
+    assert response.status_code == 200, response.text
+    receipt = response.json()
+    assert receipt["document_type"] == "RC"
+    assert receipt["status"] == "paid"
+    assert receipt["reference_invoice_id"] == invoice.id
+    assert receipt["items"] == []
+    assert Decimal(receipt["amount"]) == Decimal("114.00")
+    source = client.get(f"/api/v1/invoices/{invoice.id}", headers=vet_headers).json()
+    assert source["status"] == "paid"
+    assert source["paid_at"] is not None
+    again = client.post(f"/api/v1/invoices/{invoice.id}/receipt", headers=vet_headers, json={"payment_method": "cash"})
+    assert again.status_code == 409
+
+
+def test_receipt_requires_issued_unpaid_ft(client, vet_headers, invoice, owner, fiscal_series):
+    assert client.post(
+        f"/api/v1/invoices/{invoice.id}/receipt", headers=vet_headers, json={"payment_method": "cash"}
+    ).status_code == 409
+    fr = _issue(client, vet_headers, _create(client, vet_headers, owner, document_type="FR", payment_method="cash")["id"])
+    assert client.post(
+        f"/api/v1/invoices/{fr['id']}/receipt", headers=vet_headers, json={"payment_method": "cash"}
+    ).status_code == 409
+
+
+def test_credit_note_partial_with_remaining_quantity(client, vet_headers, owner, fiscal_series):
+    ft = _create(client, vet_headers, owner, items=[
+        {"description": "Vacina", "quantity": 3, "unit_price": 1000},
+        {"description": "Consulta", "quantity": 1, "unit_price": 5000},
+    ])
+    ft = _issue(client, vet_headers, ft["id"])
+    vaccine_line = ft["items"][0]["id"]
+
+    first = client.post(f"/api/v1/invoices/{ft['id']}/credit-note", headers=vet_headers, json={
+        "reason": "Devolução de vacina", "lines": [{"source_line_id": vaccine_line, "quantity": 2}],
+    })
+    assert first.status_code == 200, first.text
+    note = first.json()
+    assert note["document_type"] == "NC"
+    assert note["status"] == "sent"
+    assert note["agt_status"] == "pending"
+    assert note["document_number"].startswith(f"NC {fiscal_series['NC'].series_code}/")
+    assert note["reference_invoice_id"] == ft["id"]
+    assert note["items"][0]["reference_line_id"] == vaccine_line
+    assert Decimal(note["subtotal"]) == Decimal("2000.00")
+    assert Decimal(note["tax_total"]) == Decimal("280.00")
+
+    too_much = client.post(f"/api/v1/invoices/{ft['id']}/credit-note", headers=vet_headers, json={
+        "reason": "Devolução", "lines": [{"source_line_id": vaccine_line, "quantity": 2}],
+    })
+    assert too_much.status_code == 422
+    assert "excede" in too_much.json()["detail"]
+    rest = client.post(f"/api/v1/invoices/{ft['id']}/credit-note", headers=vet_headers, json={
+        "reason": "Devolução", "lines": [{"source_line_id": vaccine_line, "quantity": 1}],
+    })
+    assert rest.status_code == 200
+    foreign_line = client.post(f"/api/v1/invoices/{ft['id']}/credit-note", headers=vet_headers, json={
+        "reason": "Devolução", "lines": [{"source_line_id": 999999, "quantity": 1}],
+    })
+    assert foreign_line.status_code == 422
+
+    receipt = client.post(f"/api/v1/invoices/{ft['id']}/receipt", headers=vet_headers, json={"payment_method": "cash"})
+    assert receipt.status_code == 200
+    assert Decimal(receipt.json()["amount"]) == Decimal("5700.00")
+
+
+def test_credit_note_requires_issued_source(client, vet_headers, invoice, fiscal_series):
+    response = client.post(f"/api/v1/invoices/{invoice.id}/credit-note", headers=vet_headers, json={
+        "reason": "Devolução", "lines": [{"source_line_id": invoice.lines[0].id, "quantity": 1}],
+    })
     assert response.status_code == 409
 
 
-def test_reconciliation_job_only_promotes_paid_ft(db_session, invoice):
-    from src.models.invoice import InvoiceStatus
-    from src.services.billing import MockBillingAdapter
-    from src.services.billing_reconciliation import reconcile_pending_invoices
+def test_cancel_rules(client, vet_headers, invoice, fiscal_series):
+    draft_cancel = client.post(
+        f"/api/v1/invoices/{invoice.id}/cancel", headers=vet_headers, json={"reason_code": "I", "reason": "Erro"}
+    )
+    assert draft_cancel.status_code == 409
+    ft = _issue(client, vet_headers, invoice.id)
+    receipt = client.post(f"/api/v1/invoices/{ft['id']}/receipt", headers=vet_headers, json={"payment_method": "cash"}).json()
 
-    invoice.status = InvoiceStatus.SENT
-    invoice.external_reference = "mock-patas-job"
+    blocked = client.post(
+        f"/api/v1/invoices/{ft['id']}/cancel", headers=vet_headers, json={"reason_code": "I", "reason": "Cliente errado"}
+    )
+    assert blocked.status_code == 409
+    assert "recibos" in blocked.json()["detail"]
+
+    cancelled_receipt = client.post(
+        f"/api/v1/invoices/{receipt['id']}/cancel", headers=vet_headers, json={"reason_code": "N", "reason": "Recibo indevido"}
+    )
+    assert cancelled_receipt.status_code == 200
+    assert cancelled_receipt.json()["document_status"] == "A"
+    assert client.get(f"/api/v1/invoices/{ft['id']}", headers=vet_headers).json()["status"] == "sent"
+
+    cancelled = client.post(
+        f"/api/v1/invoices/{ft['id']}/cancel", headers=vet_headers, json={"reason_code": "I", "reason": "Cliente errado"}
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    data = cancelled.json()
+    assert data["status"] == "cancelled"
+    assert data["document_status"] == "A"
+    assert data["cancel_reason"] == "I"
+    assert data["agt_status"] == "pending"
+    assert data["document_number"] == ft["document_number"]
+    again = client.post(
+        f"/api/v1/invoices/{ft['id']}/cancel", headers=vet_headers, json={"reason_code": "I", "reason": "Cliente errado"}
+    )
+    assert again.status_code == 409
+
+
+def test_cancel_blocked_by_credit_note(client, vet_headers, invoice, fiscal_series):
+    ft = _issue(client, vet_headers, invoice.id)
+    note = client.post(f"/api/v1/invoices/{ft['id']}/credit-note", headers=vet_headers, json={
+        "reason": "Devolução", "lines": [{"source_line_id": ft["items"][0]["id"], "quantity": 1}],
+    })
+    assert note.status_code == 200
+    blocked = client.post(
+        f"/api/v1/invoices/{ft['id']}/cancel", headers=vet_headers, json={"reason_code": "N", "reason": "Não enviada"}
+    )
+    assert blocked.status_code == 409
+
+
+def test_correction_flow(client, vet_headers, invoice, fiscal_series, mock_agt):
+    ft = _issue(client, vet_headers, invoice.id)
+    assert client.post(f"/api/v1/invoices/{ft['id']}/correct", headers=vet_headers).status_code == 409
+
+    mock_agt.invalid_documents[ft["document_number"]] = [{"idError": "E11", "descriptionError": "NIF desconhecido"}]
+    refreshed = client.post(f"/api/v1/invoices/{ft['id']}/agt-refresh", headers=vet_headers)
+    assert refreshed.status_code == 200, refreshed.text
+    status = refreshed.json()
+    assert status["agt_status"] == "invalid"
+    assert status["agt_errors"][0]["idError"] == "E11"
+    assert status["request_id"].startswith("MOCK-")
+    assert status["result_code"] == "2"
+
+    cancel = client.post(
+        f"/api/v1/invoices/{ft['id']}/cancel", headers=vet_headers, json={"reason_code": "I", "reason": "Erro"}
+    )
+    assert cancel.status_code == 409
+
+    corrected = client.post(f"/api/v1/invoices/{ft['id']}/correct", headers=vet_headers)
+    assert corrected.status_code == 200, corrected.text
+    draft = corrected.json()
+    assert draft["status"] == "draft"
+    assert draft["document_status"] == "C"
+    assert draft["rejected_document_no"] == ft["document_number"]
+    assert draft["appointment_id"] == ft["appointment_id"]
+    assert len(draft["items"]) == len(ft["items"])
+    assert client.post(f"/api/v1/invoices/{ft['id']}/correct", headers=vet_headers).status_code == 409
+
+    issued = _issue(client, vet_headers, draft["id"])
+    assert issued["document_status"] == "C"
+    assert issued["document_number"] != ft["document_number"]
+    mock_agt.invalid_documents.clear()
+    final = client.post(f"/api/v1/invoices/{draft['id']}/agt-refresh", headers=vet_headers).json()
+    assert final["agt_status"] == "valid"
+    submitted = mock_agt.calls[-2][1]["documents"][0]
+    assert submitted["documentStatus"] == "C"
+    assert submitted["rejectedDocumentNo"] == ft["document_number"]
+
+
+def test_agt_refresh_submits_and_validates(client, vet_headers, invoice, fiscal_series, mock_agt):
+    pending = client.post(f"/api/v1/invoices/{invoice.id}/agt-refresh", headers=vet_headers)
+    assert pending.status_code == 409
+    _issue(client, vet_headers, invoice.id)
+    status = client.get(f"/api/v1/invoices/{invoice.id}/agt-status", headers=vet_headers).json()
+    assert status["agt_status"] == "pending"
+    assert status["request_id"] is None
+    refreshed = client.post(f"/api/v1/invoices/{invoice.id}/agt-refresh", headers=vet_headers).json()
+    assert refreshed["agt_status"] == "valid"
+    assert refreshed["agt_validated_at"] is not None
+    assert [call[0] for call in mock_agt.calls] == ["registarFactura", "obterEstado"]
+
+
+def test_archived_owner_blocks_issue(client, vet_headers, owner, fiscal_series, db_session):
+    from src.core.timezones import utc_now
+
+    draft = _create(client, vet_headers, owner)
+    owner.archived_at = utc_now()
     db_session.commit()
-
-    class Adapter(MockBillingAdapter):
-        def get_status(self, external_reference):
-            return "SETTLED"
-
-    result = reconcile_pending_invoices(db_session, adapter=Adapter())
-    db_session.refresh(invoice)
-    assert result == {"checked": 1, "paid": 1, "failed": 0}
-    assert invoice.status == InvoiceStatus.PAID
-    assert invoice.paid_at is not None
-
-
-def test_preview_requires_issuer_nif_before_offering_emission(client, vet_headers, invoice, clinic, db_session):
-    clinic.nif = None
-    db_session.commit()
-    response = client.post(f"/api/v1/invoices/{invoice.id}/preview", headers=vet_headers)
-    assert response.status_code == 422
-    assert "NIF" in response.json()["detail"]
+    assert client.post(f"/api/v1/invoices/{draft['id']}/issue", headers=vet_headers).status_code == 409

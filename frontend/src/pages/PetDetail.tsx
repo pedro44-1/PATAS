@@ -616,7 +616,7 @@ export default function PetDetail() {
                           {inv.appointment_id === null && <span className="ml-2 rounded-full bg-dark-100 px-2 py-0.5 text-[11px] font-semibold text-dark-500">{t("pets.detail.invoices.ownerLevel")}</span>}
                         </TableCell>
                         <TableCell>
-                          <span className="font-bold text-sm text-dark-900 tabular-nums">{formatKz(inv.quote_payable ?? inv.amount)}</span>
+                          <span className="font-bold text-sm text-dark-900 tabular-nums">{formatKz(inv.amount)}</span>
                         </TableCell>
                         <TableCell>
                           <span className={cn("inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold", cfg.bg, cfg.text)}>

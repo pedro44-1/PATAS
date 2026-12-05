@@ -1,7 +1,7 @@
 import os
 from typing import Any
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings
 
 
@@ -30,20 +30,29 @@ class Settings(BaseSettings):
     WHATSAPP_APP_SECRET: SecretStr = SecretStr("")
     WHATSAPP_VERIFY_TOKEN: SecretStr = SecretStr("")
     WHATSAPP_REQUEST_TIMEOUT_SECONDS: float = 10.0
-    BILLING_PROVIDER: str = "mock"
-    VENDAS_BASE_URL: str = ""
-    VENDAS_API_KEY: SecretStr = SecretStr("")
-    VENDAS_REQUEST_TIMEOUT_SECONDS: float = 10.0
-    VENDAS_OPERATION_TYPE: str = ""
-    VENDAS_DEFAULT_VAT_PROFILE_CODE: str = ""
-    VENDAS_CASH_SESSION_ID: str = ""
-    VENDAS_PAID_STATES: str = "PAID,SETTLED"
-    BILLING_RECONCILE_ENABLED: bool = False
-    BILLING_RECONCILE_INTERVAL_SECONDS: int = 600
+    AGT_MODE: str = "mock"
+    AGT_BASE_URL: str = "https://sifphml.minfin.gov.ao/sigt/fe/v1"
+    AGT_SCHEMA_VERSION: str = "1.0"
+    AGT_TIMEOUT_SECONDS: float = 30.0
+    AGT_SOFTWARE_PRODUCT_ID: str = "PATAS"
+    AGT_SOFTWARE_PRODUCT_VERSION: str = "1.0.0"
+    AGT_SOFTWARE_VALIDATION_NUMBER: str | None = None
+    AGT_SOFTWARE_PRIVATE_KEY_PATH: str | None = None
+    FISCAL_KEY_ENCRYPTION_KEY: SecretStr | None = None
+    AGT_WORKER_ENABLED: bool = False
+    AGT_POLL_INTERVAL_SECONDS: int = 30
 
-    @property
-    def VENDAS_PAID_STATES_SET(self) -> set[str]:
-        return {state.strip().upper() for state in self.VENDAS_PAID_STATES.split(",") if state.strip()}
+    @field_validator(
+        "AGT_SOFTWARE_VALIDATION_NUMBER",
+        "AGT_SOFTWARE_PRIVATE_KEY_PATH",
+        "FISCAL_KEY_ENCRYPTION_KEY",
+        mode="before",
+    )
+    @classmethod
+    def _empty_as_none(cls, value: Any) -> Any:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @property
     def CORS_ORIGINS_LIST(self) -> list[str]:
@@ -81,19 +90,22 @@ class Settings(BaseSettings):
                     + ", ".join(missing)
                 )
 
-        if self.BILLING_PROVIDER == "vendas":
+        if self.AGT_MODE not in {"mock", "agt"}:
+            raise ValueError("AGT_MODE must be 'mock' or 'agt'")
+
+        if self.AGT_MODE == "agt":
             required = {
-                "VENDAS_BASE_URL": self.VENDAS_BASE_URL,
-                "VENDAS_API_KEY": self.VENDAS_API_KEY.get_secret_value(),
-                "VENDAS_OPERATION_TYPE": self.VENDAS_OPERATION_TYPE,
-                "VENDAS_DEFAULT_VAT_PROFILE_CODE": self.VENDAS_DEFAULT_VAT_PROFILE_CODE,
+                "AGT_SOFTWARE_VALIDATION_NUMBER": self.AGT_SOFTWARE_VALIDATION_NUMBER,
+                "AGT_SOFTWARE_PRIVATE_KEY_PATH": self.AGT_SOFTWARE_PRIVATE_KEY_PATH,
+                "FISCAL_KEY_ENCRYPTION_KEY": (
+                    self.FISCAL_KEY_ENCRYPTION_KEY.get_secret_value() if self.FISCAL_KEY_ENCRYPTION_KEY else None
+                ),
             }
             missing = [name for name, value in required.items() if not value]
             if missing:
                 raise ValueError(
-                    "Vendas billing integration is enabled but required settings are missing: "
+                    "AGT electronic invoicing is enabled but required settings are missing: "
                     + ", ".join(missing)
                 )
-
 
 settings = Settings()

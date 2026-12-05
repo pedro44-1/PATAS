@@ -2,7 +2,7 @@
 
 ## Objetivo
 
-O PATAS apoia a operação diária de uma clínica veterinária: a receção regista donos e animais, agenda consultas e acompanha o estado da agenda; o veterinário realiza o atendimento e regista o histórico clínico. Na faturação, o PATAS prepara e preserva os dados obrigatórios e delega a emissão fiscal a um software terceiro através de um adaptador substituível, com mock no piloto.
+O PATAS apoia a operação diária de uma clínica veterinária: a receção regista donos e animais, agenda consultas e acompanha o estado da agenda; o veterinário realiza o atendimento e regista o histórico clínico. Na faturação, o PATAS calcula o IVA, emite e assina os documentos fiscais e submete-os diretamente à faturação eletrónica da AGT, com modo mock no piloto.
 
 ## Atores e permissões
 
@@ -76,25 +76,19 @@ Todos os dados são isolados pela clínica do utilizador autenticado.
 3. Deve mostrar as próximas consultas ativas.
 4. Os contadores da navegação não podem ser valores fixos no frontend.
 
-### RF-08 — Preparação e integração de faturação
+### RF-08 — Faturação eletrónica AGT
 
-1. Um utilizador autorizado pode preparar um pedido de faturação associado ao dono e opcionalmente à consulta.
-2. A consulta associada deve pertencer ao mesmo dono e clínica.
-3. O registo usa moeda AOA e estados `draft`, `sent`, `paid` e `cancelled`.
-4. O cancelamento exige motivo.
-5. O pedido guarda NIF e nome do emitente e cliente, linhas de produto/serviço, quantidades, preços líquidos e chave idempotente. Na API do Vendas, a credencial seleciona a empresa emitente; o PATAS envia o NIF e nome do cliente e o identificador da loja, e o NIF da clínica deve corresponder à empresa configurada no Vendas.
-6. O PATAS calcula apenas o subtotal comercial provisório; o Vendas determina IVA, retenções e total fiscal, e os dados enviados ficam preservados como instantâneo histórico.
-7. O adaptador mock deve devolver referência, série e número simulados e marcar a sincronização como `synced`.
-8. O endpoint de estado deve permitir substituir o adaptador sem alterar o fluxo clínico.
-9. A série, número fiscal e documento final pertencem ao software terceiro; o PATAS guarda os valores devolvidos.
-10. Não são processados pagamentos reais nesta versão.
-11. Rececionistas, veterinários e administradores podem criar e consultar faturas; não existe eliminação física e `paid`/`cancelled` são terminais.
-12. O Vendas é chamado server-to-server com `externalId` estável, `storeExternalId` por clínica e `Idempotency-Key` UUID persistida.
-13. FT e FR exigem uma prévia fiscal válida do Vendas. FT omite pagamento; FR envia `tenders` cuja soma é exatamente o `payable` cotado.
-14. Falhas externas preservam o rascunho, registam tentativa/erro seguro e permitem retry com a mesma chave.
-15. O modo `TRAINING` deve estar explícito na interface e não pode ser apresentado como fiscalmente válido.
-16. Um documento já aceite pelo Vendas não pode ser anulado apenas no PATAS; é necessário um contrato externo de anulação ou nota de crédito.
-17. A prévia e a emissão usam chaves UUID distintas. Cotação ausente, expirada, alterada ou incompatível obriga a obter nova prévia sem marcar o pedido como emitido ou pago.
+1. Um utilizador autorizado pode preparar um rascunho de FT ou FR associado ao dono e opcionalmente à consulta, que deve pertencer ao mesmo dono e clínica; donos/animais arquivados não faturam.
+2. O registo usa moeda AOA e estados `draft`, `sent`, `paid` e `cancelled`, mais o estado AGT `draft`, `pending`, `submitted`, `valid` ou `invalid`.
+3. O PATAS calcula o IVA por linha (`NOR` 14 %, `INT` 7 %, `RED` 5 %, `ISE` 0 % com código de isenção) a partir do regime da clínica ou do código indicado, e os totais líquido, imposto e bruto.
+4. O NIF do cliente é opcional; sem NIF o documento é emitido para "Consumidor final".
+5. A emissão atribui o próximo número de uma série autorizada pela AGT, assina o documento e coloca-o na fila de submissão; FT fica `sent` e FR fica `paid`. Sem configuração fiscal ou série disponível a emissão é recusada com explicação.
+6. Os documentos são submetidos à AGT (`registarFactura`) e o estado de validação é consultado (`obterEstado`) por um worker ou a pedido; erros AGT ficam visíveis no documento.
+7. Uma FT é paga através de um recibo (RC); créditos usam nota de crédito (NC) referenciando linhas da fatura de origem.
+8. Documentos emitidos não são alterados nem eliminados: anulação exige código (`I`/`N`) e motivo; documentos inválidos são corrigidos por um novo rascunho de correção.
+9. Só administradores gerem a configuração fiscal (credenciais AGT, regime de IVA, CAE, estabelecimento, chaves e séries); segredos nunca são devolvidos nem registados.
+10. Em `AGT_MODE=mock` o fluxo completo funciona sem contactar a AGT.
+11. Rececionistas, veterinários e administradores podem criar, emitir e consultar faturas; não existe eliminação física e `paid`/`cancelled` são terminais.
 
 ### RF-09 — Gestão de utilizadores
 
@@ -136,9 +130,10 @@ Agenda, dashboard e sala de espera usam `Africa/Luanda`. Instantes são armazena
 - `GET/POST/PATCH /api/v1/vaccinations/` e `POST /api/v1/vaccinations/{id}/void` — vacinas estruturadas.
 - `GET/POST/PATCH /api/v1/medications/` e `POST /api/v1/medications/{id}/void` — medicamentos estruturados.
 - `GET/PATCH /api/v1/clinics/me` — leitura e configuração administrativa dos dados da clínica usados na faturação e do logótipo impresso nas receitas.
-- `POST /api/v1/invoices/{id}/preview` — obtém e preserva a prévia fiscal do Vendas.
-- `POST /api/v1/invoices/{id}/sync` — emite a FT/FR com a cotação e chave de emissão persistidas.
-- `GET /api/v1/invoices/{id}/sync-status` — estado local e externo da sincronização.
+- `POST /api/v1/invoices/{id}/issue` — emite a FT/FR (número de série, assinatura, fila AGT).
+- `POST /api/v1/invoices/{id}/receipt`, `/credit-note`, `/cancel`, `/correct` — recibo, nota de crédito, anulação e correção.
+- `GET /api/v1/invoices/{id}/agt-status` e `POST /api/v1/invoices/{id}/agt-refresh` — estado de validação AGT.
+- `GET/PUT /api/v1/fiscal/settings`, `POST /api/v1/fiscal/keys/generate`, `GET /api/v1/fiscal/series`, `POST /api/v1/fiscal/series/sync|request` — configuração fiscal e séries AGT.
 - `GET/POST/PATCH /api/v1/service-types/` — tipos de serviço da clínica.
 - `GET /api/v1/waiting-room/` e `POST/PATCH /api/v1/waiting-room/entries` — sala de espera e entradas.
 - `POST /api/v1/waiting-room/entries/{id}/transition` — transição auditada da fila.
@@ -155,7 +150,7 @@ Agenda, dashboard e sala de espera usam `Africa/Luanda`. Instantes são armazena
 5. Um veterinário regista uma vacina e um medicamento estruturados na ficha do animal; ambos aparecem na linha clínica.
 6. A anulação de qualquer registo exige motivo e mantém a entrada visível com estado anulado.
 7. A receção consegue consultar o histórico, mas recebe `403` ao tentar alterar um registo clínico.
-8. Um registo de cobrança é criado, enviado ao adaptador mock e recebe referência externa.
+8. Uma fatura é emitida com número de série AGT e submetida à AGT (modo mock), ficando com estado de validação.
 9. Um utilizador de outra clínica não consegue ver nenhum dos registos.
 10. A receção regista a chegada de uma consulta e o veterinário abre o atendimento a partir da sala de espera.
 11. Um walk-in cria consulta, entrada na fila e histórico clínico sem dados de outra clínica.

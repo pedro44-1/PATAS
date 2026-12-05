@@ -56,20 +56,20 @@ Depois do restauro, confirme que um administrador inicia sessão, que donos/anim
 
 - `/health` deve devolver `200` e `database=ok`, `redis=ok`; `503` significa que o nó não está saudável.
 - O relógio funcional é `Africa/Luanda`; a persistência usa UTC.
-- Donos e animais são arquivados, não apagados. Tratamentos não têm eliminação física. Faturas terminam em `paid` ou `cancelled`; cancelamento exige motivo.
+- Donos e animais são arquivados, não apagados. Tratamentos não têm eliminação física. Faturas terminam em `paid` ou `cancelled`; documentos emitidos nunca são eliminados e corrigem-se por anulação (código e motivo), nota de crédito ou correção.
 - O piloto não inclui HTTPS público, pagamentos reais, email de convite/recuperação, alta disponibilidade ou monitorização avançada.
 
-## Integração Vendas em TRAINING
+## Faturação eletrónica AGT
 
-1. No Vendas, crie uma chave server-to-server com `invoice.issue`, `invoice.read`, `customer.upsert` e `product.upsert`; para FR em numerário, acrescente `cash.operate`.
-2. Configure no `infra/.env`: `BILLING_PROVIDER=vendas`, `VENDAS_BASE_URL`, `VENDAS_API_KEY`, `VENDAS_OPERATION_TYPE`, `VENDAS_DEFAULT_VAT_PROFILE_CODE` e, para numerário, `VENDAS_CASH_SESSION_ID`. O URL tem de ser alcançável a partir do container backend; se os programas usarem Compose separados, configure uma rede partilhada ou um endereço de rede acessível aos dois.
-3. No PATAS, em Configurações, preencha o NIF da clínica e o `storeExternalId` atribuído pelo Vendas.
-4. Reinicie apenas o backend e confirme `/health`.
-5. Calcule uma prévia, confirme o total Vendas e emita primeiro uma FT de ensaio; confirme `provider_mode=TRAINING`, referência, série e número, e repita o envio para verificar idempotência. Se associada a uma consulta, confirme que `externalReference` no Vendas é `appointment-<id>`.
-6. Teste uma FR sem numerário e confirme que o tender coincide com o `payable` cotado e que só fica paga após resposta de emissão.
+Por omissão `AGT_MODE=mock`: os documentos são numerados, assinados e "validados" localmente, sem contacto com a AGT. Para ligar à AGT (primeiro em homologação):
 
-Nunca coloque `VENDAS_API_KEY` no frontend, documentação, logs ou base de dados. Uma falha externa mantém o pedido em rascunho, regista apenas uma mensagem segura e permite repetir com a mesma chave idempotente. O modo TRAINING não tem validade fiscal nem comunicação AGT.
+1. **Chave de cifra**: gere `FISCAL_KEY_ENCRYPTION_KEY` com `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` e guarde-a em `infra/.env` e numa cópia segura fora do servidor. Perdê-la torna ilegíveis as credenciais e chaves fiscais guardadas.
+2. **Chave do produtor**: coloque a chave privada do software (atribuída na certificação) num ficheiro fora do repositório, com acesso restrito, e indique o caminho em `AGT_SOFTWARE_PRIVATE_KEY_FILE`; o Compose monta-o só de leitura no backend e no `agt-worker`. Preencha `AGT_SOFTWARE_VALIDATION_NUMBER`, `AGT_SOFTWARE_PRODUCT_ID` e `AGT_SOFTWARE_PRODUCT_VERSION`.
+3. **Ambiente**: `AGT_MODE=agt`, `AGT_BASE_URL` (homologação `https://sifphml.minfin.gov.ao/sigt/fe/v1`; produção a confirmar) e `AGT_WORKER_ENABLED=true`. Reinicie com `docker compose -f infra/docker-compose.yml --env-file infra/.env up -d` e confirme `/health` e os logs de `agt-worker`.
+4. **Dados da clínica**: em Configurações, um administrador confirma o NIF da clínica e, na secção fiscal, o regime de IVA, o CAE (por omissão `75000`) e o número do estabelecimento.
+5. **Chaves da clínica**: gere o par de chaves em Configurações (`POST /api/v1/fiscal/keys/generate`), copie a chave pública e registe-a no Portal do Contribuinte da AGT.
+6. **Credenciais AGT**: introduza o utilizador e a palavra-passe de faturação eletrónica da clínica e ative a configuração fiscal. A palavra-passe fica cifrada e não volta a ser mostrada.
+7. **Séries**: sincronize as séries existentes e peça uma série aberta para cada tipo de documento (FT, FR, NC, RC) do ano corrente. A partir de 15 de dezembro, peça também as do ano seguinte.
+8. **Ensaio**: emita uma FT, um RC, uma FR, uma NC e uma anulação de teste; confirme que cada documento passa a `valid` e que um documento `invalid` mostra os erros AGT e pode ser corrigido.
 
-Para que as FT passem a pagas sem intervenção, ative `BILLING_RECONCILE_ENABLED=true` (e ajuste `BILLING_RECONCILE_INTERVAL_SECONDS` e `VENDAS_PAID_STATES` aos estados reais do Vendas). O serviço `billing-reconciler` arranca com o Compose; com a flag desligada fica inativo. Na página de Faturas, "Verificar pagamento" faz a mesma reconciliação a pedido. Confirme no ensaio que uma FT paga no Vendas aparece como paga no PATAS.
-
-O subtotal mostrado pelo PATAS é provisório. O Vendas é a autoridade para IVA, retenções e total fiscal. Uma cotação expirada ou alterada deve ser recalculada antes de cobrar ou emitir; o PATAS nunca confirma pagamento apenas com base no subtotal local.
+O `agt-worker` (`python scripts/agt_worker.py`) submete os documentos pendentes e consulta o estado a cada `AGT_POLL_INTERVAL_SECONDS`; com `AGT_WORKER_ENABLED=false` fica inativo e a submissão faz-se a pedido ("Atualizar estado AGT"). Documentos que fiquem `pending` ou `submitted` durante muito tempo indicam falha de comunicação ou credenciais: verifique os logs do worker. Nunca coloque credenciais AGT, `FISCAL_KEY_ENCRYPTION_KEY` ou chaves privadas no frontend, na documentação ou em logs, e inclua-as no plano de backup seguro. Antes de dados reais, resolva os pendentes listados em `plano-faturacao-operacional.md`.
