@@ -2,7 +2,7 @@
 import re
 from collections.abc import Callable
 from datetime import date, datetime
-from decimal import ROUND_DOWN, ROUND_UP, Decimal
+from decimal import ROUND_DOWN, Decimal
 from typing import Any
 
 SCHEMA_VERSION = "2.0"
@@ -119,13 +119,14 @@ def _check_lines(check: _Checker, document: dict, document_type: str) -> tuple[D
     debit = credit = tax_total = Decimal(0)
     for index, line in enumerate(check.items(document.get("lines"), "lines"), start=1):
         check.integer(line, "lineNumber", index)
+        check.text(line, "operationType", 2, 3)
         check.text(line, "productCode", 1, 60)
         check.text(line, "productDescription", 1, 200)
         check.text(line, "unitOfMeasure", 1, 20)
         quantity = check.number(line, "quantity", money=False)
         check.number(line, "unitPrice")
         base = check.number(line, "unitPriceBase")
-        check.number(line, "settlementAmount")
+        settlement = check.number(line, "settlementAmount") or Decimal(0)
         if ("debitAmount" in line) == ("creditAmount" in line):
             check.fail(f"A linha {index} exige exactamente um de debitAmount e creditAmount")
         else:
@@ -134,9 +135,8 @@ def _check_lines(check: _Checker, document: dict, document_type: str) -> tuple[D
             if amount is not None:
                 debit += amount if key == "debitAmount" else 0
                 credit += amount if key == "creditAmount" else 0
-                rounding = ROUND_UP if key == "debitAmount" else ROUND_DOWN
-                if quantity is not None and base is not None and amount != (quantity * base).quantize(CENT, rounding):
-                    check.fail(f"O valor da linha {index} difere de quantidade × preço", "E21")
+                if quantity is not None and base is not None and abs(quantity * base - settlement - amount) > CENT:
+                    check.fail(f"O valor da linha {index} difere de quantidade × preço base − desconto", "E21")
         for tax in check.items(line.get("taxes"), "taxes"):
             tax_total += _check_tax(check, tax)
         if document_type == "NC":

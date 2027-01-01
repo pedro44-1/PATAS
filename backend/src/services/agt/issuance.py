@@ -5,9 +5,10 @@ from decimal import Decimal
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from sqlalchemy.orm import Session
 
+from src.core.config import settings
 from src.core.timezones import local_datetime, utc_now
 from src.models.clinic import Clinic
-from src.models.fiscal import ClinicFiscalSettings, VatRegime
+from src.models.fiscal import ClinicFiscalSettings, KeySource, VatRegime
 from src.models.invoice import (
     RECEIPT_TYPES,
     AgtCancelReason,
@@ -92,7 +93,11 @@ def load_fiscal_context(db: Session, clinic_id: int, *, require_enabled: bool = 
     if require_enabled and not fiscal.enabled:
         raise FiscalConfigError("A facturação electrónica AGT está desactivada para esta clínica.")
     if not fiscal.private_key_enc:
-        raise FiscalConfigError("Gere a chave de assinatura fiscal da clínica antes de emitir documentos.")
+        raise FiscalConfigError("Configure a chave de assinatura fiscal da clínica antes de emitir documentos.")
+    if settings.AGT_MODE == "agt" and fiscal.key_source != KeySource.IMPORTED:
+        raise FiscalConfigError(
+            "A chave de assinatura da clínica tem de ser a emitida pela AGT. Importe-a na configuração fiscal."
+        )
     if clinic is None or not clinic.nif:
         raise FiscalConfigError("Configure o NIF da clínica antes de emitir documentos fiscais.")
     try:

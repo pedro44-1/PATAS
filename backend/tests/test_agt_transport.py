@@ -594,7 +594,7 @@ class TestSeries:
 
 JWS = "aaa.bbb.ccc"
 LINE = {
-    "lineNumber": 1, "productCode": "SERVICO", "productDescription": "Consulta", "quantity": 1.5,
+    "lineNumber": 1, "operationType": "SG", "productCode": "SERVICO", "productDescription": "Consulta", "quantity": 1.5,
     "unitOfMeasure": "UN", "unitPrice": 33.33, "unitPriceBase": 33.33, "creditAmount": 49.99,
     "taxes": [{
         "taxType": "IVA", "taxCountryRegion": "AO", "taxCode": "NOR", "taxPercentage": 14, "taxContribution": 7,
@@ -662,8 +662,10 @@ class TestSchema2:
         (INVOICE, ("lines", 0, "lineNumber"), "1", "FORMATO"),
         (INVOICE, ("lines", 0, "taxes", 0, "taxContribution"), 6.999, "FORMATO"),
         (INVOICE, ("documentTotals", "grossTotal"), True, "FORMATO"),
-        (INVOICE, ("lines", 0, "creditAmount"), 50, "E21"),
-        (CREDIT_NOTE, ("lines", 0, "debitAmount"), 49.99, "E21"),
+        (INVOICE, ("lines", 0, "creditAmount"), 50.02, "E21"),
+        (CREDIT_NOTE, ("lines", 0, "debitAmount"), 49.97, "E21"),
+        (INVOICE, ("lines", 0, "settlementAmount"), 5, "E21"),
+        (INVOICE, ("lines", 0, "operationType"), KeyError, "FORMATO"),
         (INVOICE, ("documentTotals", "taxPayable"), 7.01, "E22"),
         (INVOICE, ("documentTotals", "netTotal"), 50, "E23"),
         (INVOICE, ("documentTotals", "grossTotal"), 57, "E24"),
@@ -677,6 +679,12 @@ class TestSchema2:
         errors = validate_document(_changed(document, path, value))
         assert code in {error["idError"] for error in errors}
         assert {error["documentNo"] for error in errors} == {document["documentNo"]}
+
+    def test_line_value_is_checked_after_the_discount(self):
+        line = {**LINE, "quantity": 2, "unitPriceBase": 30, "unitPrice": 27.5, "settlementAmount": 5,
+                "creditAmount": 55, "taxes": [{**LINE["taxes"][0], "taxContribution": 7.7}]}
+        totals = {"taxPayable": 7.7, "netTotal": 55, "grossTotal": 62.7}
+        assert validate_document({**INVOICE, "lines": [line], "documentTotals": totals}) == []
 
     def test_sides_of_invoices_and_credit_notes(self):
         debit = {**{key: value for key, value in LINE.items() if key != "creditAmount"}, "debitAmount": 50}
@@ -710,10 +718,10 @@ class TestSchema2:
 
     def test_mock_only_enforces_the_schema_when_strict(self):
         old = {**REGISTER, "schemaVersion": "1.0"}
-        assert MockAgtClient().registar_factura(old, CREDENTIALS)["requestID"]
+        assert MockAgtClient(strict=False).registar_factura(old, CREDENTIALS)["requestID"]
         with pytest.raises(AgtRejectedError, match="schemaVersion"):
-            MockAgtClient(strict=True).registar_factura(old, CREDENTIALS)
-        assert MockAgtClient(strict=True).registar_factura(REGISTER, CREDENTIALS)["requestID"]
+            MockAgtClient().registar_factura(old, CREDENTIALS)
+        assert MockAgtClient().registar_factura(REGISTER, CREDENTIALS)["requestID"]
 
 
 def test_submission_history_is_closed_when_documents_move_on(db_session, clinic, owner, fiscal_series):

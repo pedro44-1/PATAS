@@ -11,7 +11,7 @@ Scripts are operational helpers, not API routes. They may use backend models/ser
 ## Local Contracts
 
 - Run from `backend` with the `src` package importable.
-- `agt_worker.py` (`python scripts/agt_worker.py`) submits pending invoices to AGT (`registarFactura`) and polls `obterEstado` every `AGT_POLL_INTERVAL_SECONDS`; it idles when `AGT_WORKER_ENABLED` is false and must be safe to run as a single instance alongside on-demand `/agt-refresh`.
+- `agt_worker.py` (`python scripts/agt_worker.py`) submits pending invoices to AGT (`registarFactura`) and resolves them (`obterEstado`, `consultarFactura`) every `AGT_POLL_INTERVAL_SECONDS`; it idles when `AGT_WORKER_ENABLED` is false and must be safe to run as a single instance alongside on-demand `/agt-refresh`.
 - Seed operations must be repeatable or clearly report their one-time assumptions.
 - Never print or embed production secrets, tokens, or real personal data.
 - Demo data must remain clearly synthetic and local-only.

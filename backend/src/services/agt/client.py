@@ -203,9 +203,9 @@ class HttpAgtClient:
 
 
 class MockAgtClient:
-    """In-memory AGT. `strict` also refuses payloads that do not follow schema 2.0."""
+    """In-memory AGT. Unless `strict` is off, it refuses payloads that do not follow schema 2.0."""
 
-    def __init__(self, series_size: int = 1000, *, strict: bool = False):
+    def __init__(self, series_size: int = 1000, *, strict: bool = True):
         self.series_size = series_size
         self.strict = strict
         self.poll_script: list[str] = []

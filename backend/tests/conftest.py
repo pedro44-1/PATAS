@@ -393,7 +393,7 @@ def fiscal_settings(db_session, clinic, issuer_keypair):
 def fiscal_series(db_session, clinic, fiscal_settings):
     return {
         document_type: make_series(db_session, clinic.id, document_type)
-        for document_type in ("FT", "FR", "NC", "RC")
+        for document_type in ("FT", "FR", "NC", "RG")
     }
 
 

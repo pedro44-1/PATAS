@@ -159,6 +159,24 @@ def test_keys_are_only_generated_in_mock_mode(client, admin_headers, monkeypatch
     assert client.get("/api/v1/fiscal/settings", headers=admin_headers).json()["has_private_key"] is False
 
 
+def test_real_mode_only_signs_with_a_key_issued_by_the_agt(db_session, clinic, fiscal_settings, monkeypatch):
+    from src.core.config import settings
+    from src.models.fiscal import KeySource
+    from src.services.agt import issuance
+    from src.services.agt.issuance import FiscalConfigError, load_fiscal_context
+
+    monkeypatch.setattr(issuance, "load_issuer_key", lambda encrypted: object())
+    fiscal_settings.key_source = KeySource.GENERATED
+    db_session.commit()
+    assert load_fiscal_context(db_session, clinic.id)
+    monkeypatch.setattr(settings, "AGT_MODE", "agt")
+    with pytest.raises(FiscalConfigError, match="emitida pela AGT"):
+        load_fiscal_context(db_session, clinic.id)
+    fiscal_settings.key_source = KeySource.IMPORTED
+    db_session.commit()
+    assert load_fiscal_context(db_session, clinic.id)
+
+
 def test_establishment_accepts_head_office(client, admin_headers):
     response = client.put("/api/v1/fiscal/settings", headers=admin_headers, json={"establishment_number": " sede "})
     assert response.json()["establishment_number"] == "SEDE"
@@ -189,7 +207,7 @@ def test_request_and_sync_series(client, admin_headers, fiscal_settings, mock_ag
     assert payload["establishmentNumber"] == "1"
     signed = verify_jws(payload["jwsSignature"], fiscal_settings.public_key_pem)
     assert list(signed) == [
-        "taxRegistrationNumber", "seriesYear", "documentType", "establishmentNumber", "seriesContingencyIndicator",
+        "taxRegistrationNumber", "establishmentNumber", "seriesYear", "documentType",
     ]
 
     listed = client.get("/api/v1/fiscal/series", headers=admin_headers).json()

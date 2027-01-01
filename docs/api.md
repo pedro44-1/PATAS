@@ -436,7 +436,7 @@ Devolve `405`: tratamentos clínicos nunca são eliminados fisicamente.
 
 ## Invoices
 
-O PATAS é o software de faturação: calcula o IVA, numera e assina os documentos (FT, FR, NC, RC) com séries autorizadas pela AGT e submete-os diretamente à faturação eletrónica da AGT. Leitura exige `invoice:read`; escrita exige `invoice:write`.
+O PATAS é o software de faturação: calcula o IVA, numera e assina os documentos (FT, FR, NC, RG) com séries autorizadas pela AGT e submete-os diretamente à faturação eletrónica da AGT. Leitura exige `invoice:read`; escrita exige `invoice:write`.
 
 ### List (filter by owner, pet, appointment, status, document type, AGT state, search)
 
@@ -465,7 +465,7 @@ curl -X POST http://localhost:8000/api/v1/invoices/ \
   }'
 ```
 
-Cria um rascunho (`status: draft`, `agt_status: draft`). `document_type` aceita `FT` (fatura) ou `FR` (fatura-recibo). `unit_price` é o preço unitário sem IVA. `tax_code` (`NOR` 14 %, `INT` 7 %, `RED` 5 %, `ISE` 0 %) é opcional: por omissão segue o regime de IVA da clínica (`GERAL` → `NOR`; `SIMPLIFICADO` → `ISE`/`M00`; `EXCLUSAO` → `ISE`/`M04`). `ISE` exige `tax_exemption_code` (lista em `GET /fiscal/vat-exemptions`). O servidor calcula `subtotal` (líquido), `tax_total` e `amount` (total bruto); o IVA de cada linha é arredondado por excesso ao cêntimo. O NIF do dono é opcional: sem NIF o documento sai para "Consumidor final" (NIF `999999999` na AGT). Donos ou animais arquivados não podem ser faturados.
+Cria um rascunho (`status: draft`, `agt_status: draft`). `document_type` aceita `FT` (fatura) ou `FR` (fatura-recibo). `unit_price` é o preço unitário sem IVA. `tax_code` (`NOR` 14 %, `INT` 7 %, `RED` 5 %, `ISE` 0 %) é opcional: por omissão segue o regime de IVA da clínica (`GERAL` → `NOR`; `SIMPLIFICADO` → `ISE`/`M00`; `EXCLUSAO` → `ISE`/`M04`). `ISE` exige `tax_exemption_code` (lista em `GET /fiscal/vat-exemptions`). O servidor calcula `subtotal` (líquido), `tax_total` e `amount` (total bruto); o líquido de cada linha é truncado e o IVA arredondado por excesso ao cêntimo. O NIF do dono é opcional: sem NIF o documento sai para "Consumidor final" (NIF `999999999` na AGT). Donos ou animais arquivados não podem ser faturados.
 
 ### Get by ID
 
@@ -494,7 +494,7 @@ curl -X POST http://localhost:8000/api/v1/invoices/1/issue \
 
 Atribui atomicamente o próximo número da série aberta para o tipo de documento e o ano corrente em Luanda (`document_number` = `"FT <SÉRIE>/<n>"`), regista `system_entry_date`, assina o documento (`jwsDocumentSignature`) e coloca-o na fila AGT (`agt_status: pending`). FT fica `sent`; FR fica `paid`. Devolve `409` quando a configuração fiscal está desativada ou incompleta (credenciais, chave, NIF da clínica) ou não há série aberta com números disponíveis — o `detail` indica o que falta — e `422` para configuração de IVA inválida. Um documento emitido já não pode ser alterado nem eliminado.
 
-### Recibo (RC)
+### Recibo (RG)
 
 ```bash
 curl -X POST http://localhost:8000/api/v1/invoices/1/receipt \
@@ -503,7 +503,7 @@ curl -X POST http://localhost:8000/api/v1/invoices/1/receipt \
   -d '{"payment_method": "cash"}'
 ```
 
-Só para FT emitida, não paga e não anulada. Emite de imediato um RC que liquida o total bruto da FT e passa a FT a `paid`. `payment_method`: `cash`, `bank-transfer`, `tpa`, `other`.
+Só para FT emitida, não paga e não anulada. Emite de imediato um RG que liquida o total bruto da FT e passa a FT a `paid`. `payment_method`: `cash`, `bank-transfer`, `tpa`, `other`.
 
 ### Nota de crédito (NC)
 
@@ -525,7 +525,7 @@ curl -X POST http://localhost:8000/api/v1/invoices/1/cancel \
   -d '{"reason_code": "I", "reason": "Dados do cliente errados"}'
 ```
 
-`reason_code`: `I` (incorreção) ou `N` (não realizado). Aplica-se a FT/FR/NC/RC emitidos e não anulados; passa a `cancelled`, `document_status: A`, e é ressubmetido à AGT. Devolve `409` se uma FT tiver RC ou NC não anulados a referenciá-la (anule-os primeiro).
+`reason_code`: `I` (incorreção) ou `N` (não realizado). Aplica-se a FT/FR/NC/RG emitidos e não anulados; passa a `cancelled`, `document_status: A`, e é ressubmetido à AGT. Devolve `409` se uma FT tiver recibos ou NC não anulados a referenciá-la (anule-os primeiro).
 
 ### Corrigir documento inválido
 
@@ -545,7 +545,7 @@ curl -X POST http://localhost:8000/api/v1/invoices/1/agt-refresh \
   -H "Authorization: Bearer <token>"
 ```
 
-`agt_status`: `draft`, `pending` (na fila), `submitted` (aguarda validação), `valid`, `invalid`. `agt-refresh` submete já um documento `pending` (`registarFactura`) ou consulta `obterEstado` para um `submitted`; normalmente é o `agt-worker` que o faz. A resposta inclui `request_id`, `result_code` e `agt_errors` (`[{idError, descriptionError, documentNo}]`).
+`agt_status`: `draft`, `pending` (na fila), `submitted` (aguarda validação), `valid`, `invalid`. `agt-refresh` submete já um documento `pending` (`registarFactura`) ou consulta `obterEstado` para um `submitted`; normalmente é o `agt-worker` que o faz. Uma NC ou um recibo fica `pending` até a AGT decidir o documento de origem. Um documento `pending` ou `submitted` pode trazer `agt_errors` com a última falha; `agt-refresh` volta a tentar já os recusados ou bloqueados, mas respeita a espera dos erros temporários. A resposta inclui `request_id`, `result_code` e `agt_errors` (`[{idError, descriptionError, documentNo}]`).
 
 ### Eliminação
 
@@ -571,19 +571,26 @@ curl -X GET http://localhost:8000/api/v1/fiscal/settings \
 curl -X PUT http://localhost:8000/api/v1/fiscal/settings \
   -H "Authorization: Bearer <admin_token>" \
   -H "Content-Type: application/json" \
-  -d '{"enabled": true, "agt_username": "<utilizador AGT>", "agt_password": "<palavra-passe AGT>", "vat_regime": "GERAL", "eac_code": "75000", "establishment_number": "1"}'
+  -d '{"enabled": true, "agt_username": "<utilizador AGT>", "agt_password": "<palavra-passe AGT>", "vat_regime": "GERAL", "eac_code": "75000", "establishment_number": "SEDE"}'
 ```
 
-A resposta inclui `has_agt_password`, `has_private_key`, `public_key_pem`, `key_generated_at`, `agt_mode` e `software_validation_number` (estes dois vêm do ambiente). A palavra-passe é cifrada (Fernet, `FISCAL_KEY_ENCRYPTION_KEY`). O NIF emissor é o NIF da clínica (`PATCH /clinics/me`).
+A resposta inclui `has_agt_password`, `has_private_key`, `public_key_pem`, `key_generated_at`, `key_source` (`generated` ou `imported`), `agt_mode` e `software_validation_number` (estes dois vêm do ambiente). A palavra-passe é cifrada (Fernet, `FISCAL_KEY_ENCRYPTION_KEY`). O NIF emissor é o NIF da clínica (`PATCH /clinics/me`).
 
 ### Chaves
 
 ```bash
-curl -X POST "http://localhost:8000/api/v1/fiscal/keys/generate" \
+curl -X POST http://localhost:8000/api/v1/fiscal/keys/import \
+  -H "Authorization: Bearer <admin_token>" \
+  -H "Content-Type: application/json" \
+  -d '{"private_key_pem": "<chave privada PEM emitida pela AGT>"}'
+
+curl -X POST http://localhost:8000/api/v1/fiscal/keys/generate \
   -H "Authorization: Bearer <admin_token>"
 ```
 
-Gera um par RSA 2048 e devolve `public_key_pem`, que deve ser registada no Portal do Contribuinte da AGT. Devolve `409` se já existir chave; `?rotate=true` substitui-a.
+`import` guarda a chave do contribuinte emitida pela AGT (RSA, mínimo 2048 bits, PEM sem palavra-passe) e substitui a anterior; `422` se não servir. É a única chave aceite em `AGT_MODE=agt`.
+
+`generate` cria um par RSA 2048 só para o modo mock: devolve `409` em `AGT_MODE=agt` ou se já existir chave (`?rotate=true` substitui-a). Ambos devolvem `public_key_pem` e `key_generated_at`.
 
 ### Séries
 
@@ -598,7 +605,7 @@ curl -X POST http://localhost:8000/api/v1/fiscal/series/request \
   -d '{"document_type": "FT", "series_year": 2026, "contingency": false}'
 ```
 
-`sync` importa as séries existentes (`listarSeries`); `request` pede uma nova série à AGT (`solicitarSerie`). Só é possível pedir o ano corrente, ou também o seguinte a partir de 15 de dezembro. É necessária uma série aberta por tipo de documento (FT, FR, NC, RC).
+`sync` importa as séries existentes (`listarSeries`); `request` pede uma nova série à AGT (`solicitarSerie`). Só é possível pedir o ano corrente, ou também o seguinte a partir de 15 de dezembro. É necessária uma série aberta por tipo de documento (FT, FR, NC, RG).
 
 ### Isenções de IVA
 

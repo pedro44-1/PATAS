@@ -186,7 +186,7 @@ class TestFullFlow:
         key_resp = api.post(_url("/fiscal/keys/generate"), headers=h)
         assert key_resp.status_code in {200, 409}, f"generate key: {key_resp.text}"
         year = datetime.now(ZoneInfo("Africa/Luanda")).year
-        for document_type in ("FT", "RC"):
+        for document_type in ("FT", "RG"):
             series_resp = api.post(_url("/fiscal/series/request"), json={
                 "document_type": document_type,
                 "series_year": year,

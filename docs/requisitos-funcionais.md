@@ -84,7 +84,7 @@ Todos os dados são isolados pela clínica do utilizador autenticado.
 4. O NIF do cliente é opcional; sem NIF o documento é emitido para "Consumidor final".
 5. A emissão atribui o próximo número de uma série autorizada pela AGT, assina o documento e coloca-o na fila de submissão; FT fica `sent` e FR fica `paid`. Sem configuração fiscal ou série disponível a emissão é recusada com explicação.
 6. Os documentos são submetidos à AGT (`registarFactura`) e o estado de validação é consultado (`obterEstado`) por um worker ou a pedido; erros AGT ficam visíveis no documento.
-7. Uma FT é paga através de um recibo (RC); créditos usam nota de crédito (NC) referenciando linhas da fatura de origem.
+7. Uma FT é paga através de um recibo (RG); créditos usam nota de crédito (NC) referenciando linhas da fatura de origem.
 8. Documentos emitidos não são alterados nem eliminados: anulação exige código (`I`/`N`) e motivo; documentos inválidos são corrigidos por um novo rascunho de correção.
 9. Só administradores gerem a configuração fiscal (credenciais AGT, regime de IVA, CAE, estabelecimento, chaves e séries); segredos nunca são devolvidos nem registados.
 10. Em `AGT_MODE=mock` o fluxo completo funciona sem contactar a AGT.
@@ -133,7 +133,7 @@ Agenda, dashboard e sala de espera usam `Africa/Luanda`. Instantes são armazena
 - `POST /api/v1/invoices/{id}/issue` — emite a FT/FR (número de série, assinatura, fila AGT).
 - `POST /api/v1/invoices/{id}/receipt`, `/credit-note`, `/cancel`, `/correct` — recibo, nota de crédito, anulação e correção.
 - `GET /api/v1/invoices/{id}/agt-status` e `POST /api/v1/invoices/{id}/agt-refresh` — estado de validação AGT.
-- `GET/PUT /api/v1/fiscal/settings`, `POST /api/v1/fiscal/keys/generate`, `GET /api/v1/fiscal/series`, `POST /api/v1/fiscal/series/sync|request` — configuração fiscal e séries AGT.
+- `GET/PUT /api/v1/fiscal/settings`, `POST /api/v1/fiscal/keys/import|generate`, `GET /api/v1/fiscal/series`, `POST /api/v1/fiscal/series/sync|request` — configuração fiscal e séries AGT.
 - `GET/POST/PATCH /api/v1/service-types/` — tipos de serviço da clínica.
 - `GET /api/v1/waiting-room/` e `POST/PATCH /api/v1/waiting-room/entries` — sala de espera e entradas.
 - `POST /api/v1/waiting-room/entries/{id}/transition` — transição auditada da fila.

@@ -544,7 +544,8 @@ def test_rejected_credit_note_correction_keeps_amounts_and_blocks_receipt(
     first = _credit(client, vet_headers, ft, 1)
     second = _credit(client, vet_headers, ft, 1)
     mock_agt.invalid_documents[first["document_number"]] = [{"idError": "E14", "descriptionError": "x"}]
-    client.post(f"/api/v1/invoices/{first['id']}/agt-refresh", headers=vet_headers)
+    for document in (ft, first):
+        client.post(f"/api/v1/invoices/{document['id']}/agt-refresh", headers=vet_headers)
     receipt_url = f"/api/v1/invoices/{ft['id']}/receipt"
     assert client.post(receipt_url, headers=vet_headers, json={"payment_method": "cash"}).status_code == 409
     draft = client.post(f"/api/v1/invoices/{first['id']}/correct", headers=vet_headers).json()

@@ -24,7 +24,7 @@ Schemas define the serialized API contract and input validation. They must refle
 - Appointment responses expose read-only `pet_name`, `owner_name`, `vet_name` and `subject_archived`; pet responses expose `owner_name`.
 - Invoice line requests carry quantity, net unit price, optional `settlement_amount`, `tax_code` (NOR/INT/RED/ISE; default from the clinic regime) and `tax_exemption_code` (`Mxx`, required for ISE). Rates, line/total amounts, numbering, AGT status/errors and exemption mentions are server-owned response fields.
 - AGT field limits apply at input: line description 200, line code 60 and credit-note reason 60 characters.
-- `fiscal.py` schemas never return the AGT password or private key; they expose `has_agt_password`/`has_private_key` and the public key only.
+- `fiscal.py` schemas never return the AGT password or private key; they expose `has_agt_password`/`has_private_key` the public key and its `key_source` only. `FiscalKeyImport` takes the PEM as a secret.
 
 ## Work Guidance
 

@@ -564,6 +564,8 @@ def test_submission_transient_failure_keeps_pending(db_session, clinic, owner, f
     assert invoice.agt_status == AgtStatus.PENDING
     assert invoice.agt_errors
 
+    assert submit_pending(db_session, client=client, now=now)["requests"] == 0
+    now += timedelta(minutes=1)
     assert submit_pending(db_session, client=client, now=now)["submitted"] == 1
     client.fail_next = [AgtTransientError("A AGT está temporariamente indisponível")]
     assert poll_submissions(db_session, client=client, now=now)["deferred"] == 1
@@ -629,13 +631,12 @@ def test_http_client_sends_credentials_and_maps_errors():
 
     def ok(request):
         seen["url"] = str(request.url)
-        seen["username"] = request.headers["Username"]
-        seen["password"] = request.headers["Password"]
+        seen["authorization"] = request.headers["Authorization"]
         return httpx.Response(200, json={"requestID": "R1", "errorList": []})
 
     credentials = AgtCredentials("user", "pass")
     assert _http_client(ok).registar_factura({"documents": []}, credentials)["requestID"] == "R1"
-    assert seen == {"url": "https://agt.test/fe/v1/registarFactura", "username": "user", "password": "pass"}
+    assert seen == {"url": "https://agt.test/fe/v1/registarFactura", "authorization": "Basic dXNlcjpwYXNz"}
 
     def bad_request(request):
         return httpx.Response(400, json={"errorList": [{"idError": "E21", "descriptionError": "linha", "documentNo": "FT A/1"}]})
@@ -645,7 +646,9 @@ def test_http_client_sends_credentials_and_maps_errors():
     assert rejected.value.errors[0]["documentNo"] == "FT A/1"
 
     with pytest.raises(AgtRejectedError) as nif:
-        _http_client(lambda request: httpx.Response(422, json={})).obter_estado({}, credentials)
+        _http_client(
+            lambda request: httpx.Response(422, json={"errorList": [{"idError": "E94"}]})
+        ).obter_estado({}, credentials)
     assert nif.value.errors[0]["idError"] == "E94"
 
     with pytest.raises(AgtTransientError) as throttled:
