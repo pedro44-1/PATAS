@@ -29,6 +29,29 @@ class SeriesStatus(str, enum.Enum):
     CLOSED = "F"
 
 
+class KeySource(str, enum.Enum):
+    GENERATED = "generated"
+    IMPORTED = "imported"
+
+
+class AgtOperation(str, enum.Enum):
+    REGISTER = "registarFactura"
+    STATUS = "obterEstado"
+    QUERY = "consultarFactura"
+
+
+class AgtErrorKind(str, enum.Enum):
+    TEMPORARY = "temporary"
+    REJECTED = "rejected"
+    BLOCKED = "blocked"
+
+
+def _enum(enum_cls, length: int):
+    return Enum(
+        enum_cls, native_enum=False, length=length, values_callable=lambda enum: [item.value for item in enum]
+    )
+
+
 class ClinicFiscalSettings(Base):
     __tablename__ = "clinic_fiscal_settings"
 
@@ -40,6 +63,7 @@ class ClinicFiscalSettings(Base):
     private_key_enc = Column(Text, nullable=True)
     public_key_pem = Column(Text, nullable=True)
     key_generated_at = Column(DateTime, nullable=True)
+    key_source = Column(_enum(KeySource, 10), nullable=True)
     vat_regime = Column(
         Enum(VatRegime, native_enum=False, values_callable=lambda enum: [item.value for item in enum]),
         nullable=False,
@@ -84,7 +108,12 @@ class AgtSubmission(Base):
     submission_uuid = Column(String(36), nullable=False, unique=True)
     request_id = Column(String(100), nullable=True)
     result_code = Column(String(4), nullable=True)
+    next_operation = Column(_enum(AgtOperation, 20), nullable=True)
     attempts = Column(Integer, nullable=False, default=0)
+    send_attempts = Column(Integer, nullable=False, default=0)
+    document_count = Column(Integer, nullable=True)
+    follows_duplicate = Column(Boolean, nullable=False, default=False)
+    error_kind = Column(_enum(AgtErrorKind, 10), nullable=True)
     next_poll_at = Column(DateTime, nullable=True)
     last_error = Column(Text, nullable=True)
     completed_at = Column(DateTime, nullable=True)

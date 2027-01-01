@@ -1,12 +1,17 @@
+from collections.abc import Callable
+
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 from sqlalchemy.orm import Session
 
 from src.core.config import settings
 from src.core.database import get_db
 from src.core.deps import CurrentUser, require_permission
 from src.core.timezones import utc_now
-from src.models.fiscal import ClinicFiscalSettings, FiscalSeries, VatRegime
+from src.models.fiscal import ClinicFiscalSettings, FiscalSeries, KeySource, VatRegime
 from src.schemas.fiscal import (
+    FiscalKeyImport,
     FiscalKeyResponse,
     FiscalSeriesRequest,
     FiscalSeriesResponse,
@@ -16,11 +21,36 @@ from src.schemas.fiscal import (
 from src.services.agt.client import AgtRejectedError, AgtTransientError, get_agt_client
 from src.services.agt.constants import DEFAULT_EAC_CODE, VAT_EXEMPTIONS
 from src.services.agt.issuance import FiscalConfigError, get_fiscal_settings, load_fiscal_context
-from src.services.agt.keys import FiscalKeyError, encrypt_secret, generate_rsa_keypair
+from src.services.agt.keys import (
+    FiscalKeyError,
+    FiscalKeyImportError,
+    encrypt_secret,
+    generate_rsa_keypair,
+    import_rsa_keypair,
+)
 from src.services.agt.series import SeriesError, request_series, sync_series
+from src.services.agt.submission import release_stopped
 from src.services.audit import audit
 
-router = APIRouter()
+
+class RedactedValidationRoute(APIRoute):
+    """FastAPI echoes the rejected input in 422 answers; here it could be a private key or a password."""
+
+    def get_route_handler(self) -> Callable:
+        handler = super().get_route_handler()
+
+        async def redacted(request: Request):
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                raise RequestValidationError(
+                    [{key: error[key] for key in ("type", "loc", "msg") if key in error} for error in exc.errors()]
+                ) from None
+
+        return redacted
+
+
+router = APIRouter(route_class=RedactedValidationRoute)
 
 
 def _client_ip(request: Request | None) -> str | None:
@@ -35,6 +65,7 @@ def _settings_response(fiscal: ClinicFiscalSettings | None) -> FiscalSettingsRes
         has_private_key=bool(fiscal and fiscal.private_key_enc),
         public_key_pem=fiscal.public_key_pem if fiscal else None,
         key_generated_at=fiscal.key_generated_at if fiscal else None,
+        key_source=fiscal.key_source if fiscal else None,
         vat_regime=fiscal.vat_regime if fiscal else VatRegime.GENERAL,
         eac_code=fiscal.eac_code if fiscal else DEFAULT_EAC_CODE,
         establishment_number=fiscal.establishment_number if fiscal else "1",
@@ -95,6 +126,8 @@ def update_settings(
         if value is None and key != "agt_username":
             continue
         setattr(fiscal, key, value)
+    if password or "agt_username" in updates:
+        release_stopped(db, clinic_id=current_user.clinic_id)
     db.commit()
     db.refresh(fiscal)
     changed = sorted(updates) + (["agt_password"] if password else [])
@@ -111,6 +144,40 @@ def update_settings(
     return _settings_response(fiscal)
 
 
+def _store_key(
+    db: Session,
+    fiscal: ClinicFiscalSettings,
+    keypair: tuple[str, str],
+    source: KeySource,
+    *,
+    action: str,
+    user: CurrentUser,
+    request: Request | None,
+) -> FiscalKeyResponse:
+    private_pem, public_pem = keypair
+    try:
+        fiscal.private_key_enc = encrypt_secret(private_pem)
+    except FiscalKeyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    fiscal.public_key_pem = public_pem
+    fiscal.key_generated_at = utc_now()
+    fiscal.key_source = source
+    release_stopped(db, clinic_id=user.clinic_id)
+    db.commit()
+    db.refresh(fiscal)
+    audit(
+        db,
+        clinic_id=user.clinic_id,
+        user_id=user.id,
+        action=action,
+        resource="fiscal_settings",
+        resource_id=fiscal.id,
+        details={"key_generated_at": fiscal.key_generated_at, "key_source": source.value},
+        ip_address=_client_ip(request),
+    )
+    return FiscalKeyResponse(public_key_pem=fiscal.public_key_pem, key_generated_at=fiscal.key_generated_at)
+
+
 @router.post("/keys/generate", response_model=FiscalKeyResponse)
 def generate_keys(
     rotate: bool = False,
@@ -118,32 +185,38 @@ def generate_keys(
     db: Session = Depends(get_db),
     request: Request = None,
 ):
+    if settings.AGT_MODE == "agt":
+        raise HTTPException(
+            status_code=409,
+            detail="A chave da clínica é emitida pela AGT; levante-a no Portal do Contribuinte e importe-a",
+        )
     fiscal = _get_or_create(db, current_user.clinic_id)
     if fiscal.private_key_enc and not rotate:
         raise HTTPException(
             status_code=409,
             detail="A clínica já tem uma chave de assinatura; confirme a rotação para gerar outra",
         )
-    private_pem, public_pem = generate_rsa_keypair()
-    try:
-        fiscal.private_key_enc = encrypt_secret(private_pem)
-    except FiscalKeyError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    fiscal.public_key_pem = public_pem
-    fiscal.key_generated_at = utc_now()
-    db.commit()
-    db.refresh(fiscal)
-    audit(
-        db,
-        clinic_id=current_user.clinic_id,
-        user_id=current_user.id,
-        action="ROTATE_KEY" if rotate else "GENERATE_KEY",
-        resource="fiscal_settings",
-        resource_id=fiscal.id,
-        details={"key_generated_at": fiscal.key_generated_at},
-        ip_address=_client_ip(request),
+    return _store_key(
+        db, fiscal, generate_rsa_keypair(), KeySource.GENERATED,
+        action="ROTATE_KEY" if rotate else "GENERATE_KEY", user=current_user, request=request,
     )
-    return FiscalKeyResponse(public_key_pem=fiscal.public_key_pem, key_generated_at=fiscal.key_generated_at)
+
+
+@router.post("/keys/import", response_model=FiscalKeyResponse)
+def import_keys(
+    data: FiscalKeyImport,
+    current_user: CurrentUser = Depends(require_permission("fiscal:manage")),
+    db: Session = Depends(get_db),
+    request: Request = None,
+):
+    try:
+        keypair = import_rsa_keypair(data.private_key_pem.get_secret_value())
+    except FiscalKeyImportError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _store_key(
+        db, _get_or_create(db, current_user.clinic_id), keypair, KeySource.IMPORTED,
+        action="IMPORT_KEY", user=current_user, request=request,
+    )
 
 
 @router.get("/series", response_model=list[FiscalSeriesResponse])

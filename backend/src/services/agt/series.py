@@ -1,3 +1,4 @@
+import logging
 import re
 from datetime import date
 
@@ -9,12 +10,16 @@ from src.models.invoice import InvoiceDocumentType
 from src.services.agt.client import (
     AgtClient,
     AgtCredentials,
-    AgtRejectedError,
-    describe_errors,
+    AgtTransientError,
+    error_from_response,
     normalize_errors,
 )
 from src.services.agt.payload import build_listar_series, build_solicitar_serie
 
+logger = logging.getLogger("patas.agt")
+
+LEGACY_RECEIPT = "RC"
+SERIES_STATE_UNKNOWN = "A série pode ter sido criada; sincronize as séries antes de pedir outra"
 SUPPORTED_DOCUMENT_TYPES = {item.value for item in InvoiceDocumentType}
 NEXT_YEAR_OPENING = (12, 15)
 _TRAILING_NUMBER = re.compile(r"(\d+)\s*$")
@@ -33,6 +38,10 @@ class SeriesUnavailableError(SeriesError):
 
 
 class SeriesYearError(SeriesError):
+    status_code = 422
+
+
+class SeriesTypeError(SeriesError):
     status_code = 422
 
 
@@ -79,12 +88,27 @@ def allocate_number(db: Session, clinic_id: int, document_type: str, year: int) 
 
 def _check_result(response: dict) -> None:
     errors = normalize_errors(response)
-    result_code = str(response.get("resultCode", "0"))
-    if errors or result_code not in {"0", ""}:
-        raise AgtRejectedError(
-            "A AGT recusou o pedido" + (f": {describe_errors(errors)}" if errors else ""),
-            errors,
-        )
+    if errors:
+        raise error_from_response(errors, 200)
+
+
+def _whole_number(value) -> int | None:
+    text = str(value if value is not None else "").strip()
+    return int(text) if text.isascii() and text.isdigit() else None
+
+
+def _authorization(response: dict) -> tuple[str, int, int]:
+    """The documentation gives no meaning to `resultCode`; a complete `seriesFEResult` is the authorization."""
+    _check_result(response)
+    result = response.get("seriesFEResult")
+    result = result if isinstance(result, dict) else {}
+    code = str(result.get("seriesCode") or "").strip()
+    first = _whole_number(result.get("firstDocumentNo"))
+    last = _whole_number(result.get("lastDocumentNo"))
+    quantity = _whole_number(result.get("authorizedQuantity"))
+    if not 3 <= len(code) <= 60 or first is None or last is None or quantity is None or not 1 <= first <= last:
+        raise AgtTransientError("A AGT devolveu uma autorização de série incompleta", uncertain=True)
+    return code, first, last
 
 
 def _number(value) -> int | None:
@@ -107,6 +131,8 @@ def request_series(
     client: AgtClient,
     credentials: AgtCredentials,
 ) -> FiscalSeries:
+    if document_type == LEGACY_RECEIPT:
+        raise SeriesTypeError("A AGT já não aceita séries RC para recibos; solicite uma série RG")
     if series_year not in allowed_series_years():
         raise SeriesYearError(
             "A AGT só aceita séries do ano corrente (e do ano seguinte a partir de 15 de Dezembro)"
@@ -119,14 +145,14 @@ def request_series(
         contingency=contingency,
         issuer_key=issuer_key,
     )
-    response = client.solicitar_serie(payload, credentials)
-    _check_result(response)
-    result = response.get("seriesFEResult") or {}
-    code = result.get("seriesCode")
-    if not code:
-        raise AgtRejectedError("A AGT não devolveu o código da série")
-    first = _number(result.get("firstDocumentNo")) or 1
-    last = _number(result.get("lastDocumentNo"))
+    try:
+        code, first, last = _authorization(client.solicitar_serie(payload, credentials))
+    except AgtTransientError as exc:
+        if not exc.uncertain:
+            raise
+        raise AgtTransientError(
+            f"{exc.message}. {SERIES_STATE_UNKNOWN}", exc.errors, exc.status_code, uncertain=True
+        ) from exc
     series = db.query(FiscalSeries).filter(
         FiscalSeries.clinic_id == clinic_id, FiscalSeries.series_code == code
     ).first()
@@ -160,7 +186,15 @@ def sync_series(
     )
     response = client.listar_series(payload, credentials)
     _check_result(response)
-    for info in response.get("seriesInfo") or []:
+    listed = response.get("seriesInfo")
+    if listed is None:
+        # The published example misspells the field.
+        listed = response.get("seriresInfo")
+    if not isinstance(listed, list):
+        raise AgtTransientError("A AGT não devolveu a lista de séries")
+    for info in listed:
+        if not isinstance(info, dict):
+            continue
         code = info.get("seriesCode")
         document_type = info.get("documentType")
         if not code or document_type not in SUPPORTED_DOCUMENT_TYPES:
@@ -170,15 +204,21 @@ def sync_series(
             FiscalSeries.clinic_id == clinic_id, FiscalSeries.series_code == code
         ).first()
         year = _number(info.get("seriesYear"))
+        first = _whole_number(info.get("firstDocumentApproved"))
+        last = _whole_number(info.get("lastDocumentApproved"))
         if series is None:
-            if not year:
+            if document_type == LEGACY_RECEIPT:
+                continue
+            if not year or first is None or last is None or not 1 <= first <= last:
+                logger.warning("AGT series %s ignored: the approved range is missing", code)
                 continue
             series = FiscalSeries(
                 clinic_id=clinic_id,
                 series_code=code,
                 document_type=document_type,
-                first_number=1,
-                next_number=1,
+                first_number=first,
+                last_number=last,
+                next_number=first,
                 establishment_number=establishment_number,
             )
             db.add(series)

@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 
 def test_settings_defaults_without_configuration(client, vet_headers):
     response = client.get("/api/v1/fiscal/settings", headers=vet_headers)
@@ -7,6 +9,7 @@ def test_settings_defaults_without_configuration(client, vet_headers):
     data = response.json()
     assert data["enabled"] is False
     assert data["has_private_key"] is False
+    assert data["key_source"] is None
     assert data["has_agt_password"] is False
     assert data["vat_regime"] == "GERAL"
     assert data["eac_code"] == "75000"
@@ -70,9 +73,97 @@ def test_generate_key_and_rotation(client, admin_headers, db_session, clinic):
 
     settings_body = client.get("/api/v1/fiscal/settings", headers=admin_headers).json()
     assert settings_body["has_private_key"] is True
+    assert settings_body["key_source"] == "generated"
     assert "PRIVATE" not in json.dumps(settings_body)
     for entry in db_session.query(AuditLog).filter(AuditLog.resource == "fiscal_settings").all():
         assert "PRIVATE" not in (entry.details or "")
+
+
+def _pem(key, password=None):
+    from cryptography.hazmat.primitives import serialization
+
+    cipher = serialization.BestAvailableEncryption(password) if password else serialization.NoEncryption()
+    return key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL, cipher
+    ).decode()
+
+
+def test_import_taxpayer_key(client, admin_headers, db_session, clinic, caplog):
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    from src.models.audit_log import AuditLog
+    from src.models.fiscal import ClinicFiscalSettings
+    from src.services.agt.keys import load_issuer_key, public_key_pem
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = _pem(key)
+    secret = pem.splitlines()[1]
+    response = client.post("/api/v1/fiscal/keys/import", headers=admin_headers, json={"private_key_pem": pem})
+    assert response.status_code == 200, response.text
+    assert set(response.json()) == {"public_key_pem", "key_generated_at"}
+    assert response.json()["public_key_pem"] == public_key_pem(key)
+
+    stored = db_session.query(ClinicFiscalSettings).filter_by(clinic_id=clinic.id).one()
+    assert public_key_pem(load_issuer_key(stored.private_key_enc)) == public_key_pem(key)
+    assert secret not in stored.private_key_enc
+    settings_body = client.get("/api/v1/fiscal/settings", headers=admin_headers).json()
+    assert settings_body["key_source"] == "imported"
+    [entry] = db_session.query(AuditLog).filter(AuditLog.action == "IMPORT_KEY").all()
+    for text in (entry.details, json.dumps(settings_body), caplog.text):
+        assert secret not in text and "PRIVATE" not in text
+
+
+@pytest.mark.parametrize("kind", ["small", "elliptic", "encrypted", "garbage", "public", "huge", "accents"])
+def test_import_refuses_unusable_keys_without_echoing_them(client, admin_headers, db_session, kind):
+    from cryptography.hazmat.primitives.asymmetric import ec, rsa
+
+    from src.models.fiscal import ClinicFiscalSettings
+    from src.services.agt.keys import public_key_pem
+
+    def rsa_key(size=2048):
+        return rsa.generate_private_key(public_exponent=65537, key_size=size)
+
+    pem = {
+        "small": lambda: _pem(rsa_key(1024)),
+        "elliptic": lambda: _pem(ec.generate_private_key(ec.SECP256R1())),
+        "encrypted": lambda: _pem(rsa_key(), b"segredo"),
+        "garbage": lambda: "-----BEGIN PRIVATE KEY-----\nSEGREDO\n-----END PRIVATE KEY-----",
+        "public": lambda: public_key_pem(rsa_key()),
+        "huge": lambda: "SEGREDO" * 5000,
+        "accents": lambda: "SEGREDO ção",
+    }[kind]()
+    response = client.post("/api/v1/fiscal/keys/import", headers=admin_headers, json={"private_key_pem": pem})
+    assert response.status_code == 422
+    assert isinstance(response.json()["detail"], str)
+    assert pem[:60] not in response.text and "SEGREDO" not in response.text
+    stored = db_session.query(ClinicFiscalSettings).first()
+    assert stored is None or stored.private_key_enc is None
+
+
+@pytest.mark.parametrize("body", [{"private_key": "SEGREDO"}, {"private_key_pem": ["SEGREDO"]}, "SEGREDO"])
+def test_malformed_import_does_not_echo_the_body(client, admin_headers, body):
+    response = client.post("/api/v1/fiscal/keys/import", headers=admin_headers, json=body)
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"][0] == "body"
+    assert "SEGREDO" not in response.text
+
+
+def test_keys_are_only_generated_in_mock_mode(client, admin_headers, monkeypatch):
+    from src.core.config import settings
+
+    monkeypatch.setattr(settings, "AGT_MODE", "agt")
+    for suffix in ("", "?rotate=true"):
+        response = client.post(f"/api/v1/fiscal/keys/generate{suffix}", headers=admin_headers)
+        assert response.status_code == 409
+        assert "Portal do Contribuinte" in response.json()["detail"]
+    assert client.get("/api/v1/fiscal/settings", headers=admin_headers).json()["has_private_key"] is False
+
+
+def test_establishment_accepts_head_office(client, admin_headers):
+    response = client.put("/api/v1/fiscal/settings", headers=admin_headers, json={"establishment_number": " sede "})
+    assert response.json()["establishment_number"] == "SEDE"
+    blank = client.put("/api/v1/fiscal/settings", headers=admin_headers, json={"establishment_number": "  "})
+    assert blank.status_code == 422
 
 
 def test_request_and_sync_series(client, admin_headers, fiscal_settings, mock_agt):
@@ -151,6 +242,9 @@ def test_fiscal_management_is_admin_only(client, vet_headers, receptionist_heade
         assert client.get("/api/v1/fiscal/settings", headers=headers).status_code == 200
         assert client.put("/api/v1/fiscal/settings", headers=headers, json={"enabled": True}).status_code == 403
         assert client.post("/api/v1/fiscal/keys/generate", headers=headers).status_code == 403
+        assert client.post(
+            "/api/v1/fiscal/keys/import", headers=headers, json={"private_key_pem": "x"}
+        ).status_code == 403
         assert client.get("/api/v1/fiscal/series", headers=headers).status_code == 403
         assert client.post("/api/v1/fiscal/series/sync", headers=headers).status_code == 403
         assert client.post(
