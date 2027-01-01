@@ -7,7 +7,6 @@ import { Invoice, invoicesApi } from "@/api/invoices";
 import { formatClinicDate } from "@/lib/format";
 import { agtQrUrl } from "./AgtQrCode";
 
-export const HIBISCUS_PRINT_SRC = "/brand/hibisco-print-240.webp";
 const ANONYMOUS_CUSTOMER_NIF = "999999999";
 
 export interface PrintParty {

@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 
+import { PawMark } from "@/components/PawMark";
 import { formatClinicDateTime, formatDateOnly } from "@/lib/format";
 import { PrescriptionData, prescriptionNumber, treatmentDays } from "./usePrescriptionData";
 
@@ -11,7 +12,7 @@ export default function PrescriptionThermal({ data }: { data: PrescriptionData }
   return (
     <article className="rx-sheet rx-thermal" data-testid="prescription-thermal">
       <header className="rx-thermal__header">
-        {clinic.logo_data_uri && <img className="rx-thermal__logo" src={clinic.logo_data_uri} alt="" />}
+        {clinic.logo_data_uri ? <img className="rx-thermal__logo" src={clinic.logo_data_uri} alt="" /> : <PawMark className="rx-thermal__mark" />}
         <h1>{clinic.name}</h1>
         {clinic.address && <p>{clinic.address}</p>}
         {clinic.phone && <p>{t("prescription.phoneShort", { phone: clinic.phone })}</p>}

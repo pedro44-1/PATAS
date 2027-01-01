@@ -17,7 +17,8 @@ Own the PATAS React/Vite single-page application, production build, browser runt
 - Keep forced password change, refresh rotation, and logout revocation integrated through the shared auth client/context.
 - Display clinic dates in `Africa/Luanda` through `src/lib/date.ts`; do not rely on the workstation timezone.
 - Do not commit `node_modules`, `dist`, local environment files, or generated caches.
-- Keep `public/brand/hibisco-login-960.webp` and `hibisco-login-1920.webp` as transparent web derivatives of the master `docs/assets/hibisco-uhd.png`; use responsive sources without cropping the flower. `public/brand/hibisco-print-240.webp` is the small transparent derivative used on printed fiscal documents.
+- Keep `public/brand/hibisco-login-960.webp` and `hibisco-login-1920.webp` as transparent web derivatives of the master `docs/assets/hibisco-uhd.png`; use responsive sources without cropping the flower. The hibiscus photograph is login artwork only, not the logo.
+- `public/favicon.svg` is the app-icon form of the logo (white paw on a raspberry tile); keep its paths in step with `src/components/PawMark.tsx`.
 
 ## Work Guidance
 

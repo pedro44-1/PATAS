@@ -1,8 +1,9 @@
 import { useTranslation } from "react-i18next";
 
+import { PawMark } from "@/components/PawMark";
 import { formatClinicDate, formatKz } from "@/lib/format";
 import AgtQrCode from "./AgtQrCode";
-import { exemptionMentions, formatQuantity, formatRate, HIBISCUS_PRINT_SRC, InvoicePrintData, invoicePrintView, taxSummary } from "./useInvoicePrintData";
+import { exemptionMentions, formatQuantity, formatRate, InvoicePrintData, invoicePrintView, taxSummary } from "./useInvoicePrintData";
 
 export default function InvoiceA4({ data, mode }: { data: InvoicePrintData; mode: "color" | "bw" }) {
   const { t } = useTranslation();
@@ -15,7 +16,7 @@ export default function InvoiceA4({ data, mode }: { data: InvoicePrintData; mode
     <article className={`rx-sheet inv-a4 inv-a4--${mode}`} data-testid="invoice-a4">
       {view.cancelled && <div className="inv-watermark" aria-hidden="true">{t("invoicePrint.cancelled")}</div>}
       <header className="inv-a4__brand">
-        <img className={clinic?.logo_data_uri ? "inv-a4__logo" : "inv-a4__flower"} src={clinic?.logo_data_uri ?? HIBISCUS_PRINT_SRC} alt="" />
+        {clinic?.logo_data_uri ? <img className="inv-a4__logo" src={clinic.logo_data_uri} alt="" /> : <PawMark className="inv-a4__mark" />}
         <div className="inv-a4__brand-text">
           <h1>{view.clinicName}</h1>
           <p>{t("invoicePrint.clinicTagline")}</p>

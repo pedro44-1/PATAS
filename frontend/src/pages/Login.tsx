@@ -51,7 +51,7 @@ export default function Login() {
   return (
     <main className="grid min-h-screen bg-background lg:grid-cols-[1.08fr_0.92fr]">
       <section className="login-hero relative flex flex-col overflow-hidden px-5 pb-5 pt-5 sm:px-10 lg:min-h-screen lg:justify-between lg:p-10 xl:p-14">
-        <BrandMark className="relative z-10 [&_span:nth-child(2)>span:first-child]:text-white [&_span:nth-child(2)>span:last-child]:text-white/70" />
+        <BrandMark inverse className="relative z-10" />
         <div className="relative z-10 flex min-h-0 flex-1 items-center justify-center py-3 lg:py-6">
           <img
             src="/brand/hibisco-login-960.webp"

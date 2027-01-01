@@ -48,7 +48,6 @@
   --inv-radius: 0;
 }
 
-.inv-a4--bw .inv-a4__flower,
 .inv-a4--bw .inv-a4__logo,
 .inv-th img {
   filter: grayscale(1);
@@ -61,10 +60,16 @@
   padding-top: 9mm;
 }
 
-.inv-a4__flower {
-  width: 64px;
-  height: 46px;
-  object-fit: contain;
+.inv-a4__mark {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  color: var(--inv-accent);
+}
+
+.inv-a4--bw .inv-a4__mark,
+.inv-th__mark {
+  --paw-stamen: #fff;
 }
 
 .inv-a4__logo {
@@ -450,10 +455,11 @@
   gap: 10px;
 }
 
-.inv-th__flower {
-  width: 44px;
-  height: 32px;
-  object-fit: contain;
+.inv-th__mark {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  color: #000;
 }
 
 .inv-th__logo {

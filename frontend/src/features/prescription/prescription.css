@@ -82,8 +82,8 @@
 }
 
 .rx-a4__logo svg {
-  width: 28px;
-  height: 28px;
+  width: 40px;
+  height: 40px;
 }
 
 .rx-a4__logo img {
@@ -97,6 +97,7 @@
   border: 1.5px solid #000;
   background: #fff;
   color: #000;
+  --paw-stamen: #fff;
 }
 
 .rx-a4--bw .rx-a4__logo img {
@@ -359,6 +360,15 @@
   margin: 0 auto 4px;
   object-fit: contain;
   filter: grayscale(1) contrast(1000%);
+}
+
+.rx-thermal__mark {
+  display: block;
+  width: 12mm;
+  height: 12mm;
+  margin: 0 auto 4px;
+  color: #000;
+  --paw-stamen: #fff;
 }
 
 .rx-thermal h1 {

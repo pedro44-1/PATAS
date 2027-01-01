@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
-import { PawPrint } from "lucide-react";
 
+import { PawMark } from "@/components/PawMark";
 import { formatClinicDateTime, formatDateOnly } from "@/lib/format";
 import { PrescriptionData, prescriptionNumber, treatmentDays } from "./usePrescriptionData";
 
@@ -16,7 +16,7 @@ export default function PrescriptionA4({ data, mode }: { data: PrescriptionData;
     <article className={`rx-sheet rx-a4 rx-a4--${mode}`} data-testid="prescription-a4">
       <header className="rx-a4__header">
         <div className="rx-a4__logo">
-          {clinic.logo_data_uri ? <img src={clinic.logo_data_uri} alt="" /> : <PawPrint aria-hidden="true" />}
+          {clinic.logo_data_uri ? <img src={clinic.logo_data_uri} alt="" /> : <PawMark />}
         </div>
         <div className="rx-a4__clinic">
           <h1>{clinic.name}</h1>

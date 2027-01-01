@@ -1,0 +1,35 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "backend-agt-mock",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "src.main:app",
+        "--port",
+        "8000"
+      ],
+      "cwd": "backend",
+      "env": {
+        "PYTHONPATH": ".",
+        "DATABASE_URL": "sqlite:///C:/Users/vladi/AppData/Local/Temp/claude/s/072212945674/scratchpad/e2e.db",
+        "AGT_MODE": "mock",
+        "AGT_WORKER_ENABLED": "false",
+        "REDIS_URL": "redis://localhost:6390/0"
+      },
+      "port": 8000
+    },
+    {
+      "name": "frontend",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "cwd": "frontend",
+      "port": 3000
+    }
+  ]
+}

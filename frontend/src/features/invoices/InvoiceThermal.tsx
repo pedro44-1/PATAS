@@ -1,8 +1,9 @@
 import { useTranslation } from "react-i18next";
 
+import { PawMark } from "@/components/PawMark";
 import { formatKz } from "@/lib/format";
 import AgtQrCode from "./AgtQrCode";
-import { exemptionMentions, formatQuantity, formatRate, HIBISCUS_PRINT_SRC, InvoicePrintData, invoicePrintView, taxSummary } from "./useInvoicePrintData";
+import { exemptionMentions, formatQuantity, formatRate, InvoicePrintData, invoicePrintView, taxSummary } from "./useInvoicePrintData";
 
 export default function InvoiceThermal({ data }: { data: InvoicePrintData }) {
   const { t } = useTranslation();
@@ -15,7 +16,7 @@ export default function InvoiceThermal({ data }: { data: InvoicePrintData }) {
     <article className="rx-sheet inv-th" data-testid="invoice-thermal">
       {view.cancelled && <div className="inv-watermark inv-watermark--thermal" aria-hidden="true">{t("invoicePrint.cancelled")}</div>}
       <header className="inv-th__brand">
-        <img className={clinic?.logo_data_uri ? "inv-th__logo" : "inv-th__flower"} src={clinic?.logo_data_uri ?? HIBISCUS_PRINT_SRC} alt="" />
+        {clinic?.logo_data_uri ? <img className="inv-th__logo" src={clinic.logo_data_uri} alt="" /> : <PawMark className="inv-th__mark" />}
         <div>
           <h1>{view.clinicName}</h1>
           <p className="inv-th__tag">{t("invoicePrint.clinicTagline")}</p>
