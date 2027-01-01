@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import axios from "axios";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { FiscalSettings } from "@patas/shared-types";
@@ -10,6 +11,7 @@ const fiscalApi = vi.hoisted(() => ({
   getSettings: vi.fn(),
   updateSettings: vi.fn(),
   generateKeys: vi.fn(),
+  importKey: vi.fn(),
   listSeries: vi.fn(),
   syncSeries: vi.fn(),
   requestSeries: vi.fn(),
@@ -30,7 +32,8 @@ const settings: FiscalSettings = {
   vat_regime: "GERAL",
   eac_code: "75000",
   establishment_number: "1",
-  agt_mode: "homologacao",
+  key_source: "generated",
+  agt_mode: "mock",
   software_validation_number: "123/AGT/2026",
 };
 
@@ -115,5 +118,100 @@ describe("FiscalSettingsCard", () => {
     render(<FiscalSettingsCard />);
     await userEvent.click(await screen.findByRole("button", { name: /settings.fiscal.series.sync/ }));
     expect(await screen.findByText("PT2027")).toBeInTheDocument();
+  });
+
+  it("requests RG series and never offers the legacy RC", async () => {
+    mockApis();
+    fiscalApi.requestSeries.mockResolvedValue({ data: { ...series[0], id: 3, document_type: "RG", series_code: "RG2026" } });
+    const user = userEvent.setup();
+    render(<FiscalSettingsCard />);
+    await user.click(await screen.findByRole("button", { name: /settings.fiscal.series.request/ }));
+    await user.click(await screen.findByRole("combobox", { name: "settings.fiscal.series.documentType" }));
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent?.slice(0, 2))).toEqual(["FT", "FR", "NC", "RG"]);
+    await user.click(screen.getByRole("option", { name: /^RG/ }));
+    fireEvent.submit(screen.getByLabelText("settings.fiscal.series.year").closest("form") as HTMLFormElement);
+    await waitFor(() => expect(fiscalApi.requestSeries).toHaveBeenCalledWith(expect.objectContaining({ document_type: "RG" })));
+  });
+});
+
+describe("FiscalSettingsCard signing key", () => {
+  const privateKey = "-----BEGIN PRIVATE KEY-----\nc2VjcmV0\n-----END PRIVATE KEY-----";
+
+  async function openImport() {
+    await userEvent.click(await screen.findByRole("button", { name: /settings.fiscal.keys.import.action/ }));
+    return screen.findByLabelText("settings.fiscal.keys.import.pem");
+  }
+
+  const confirmImport = () => userEvent.click(screen.getByRole("button", { name: "settings.fiscal.keys.import.confirm" }));
+
+  it("shows where the key came from", async () => {
+    mockApis({ key_source: "imported" });
+    render(<FiscalSettingsCard />);
+    expect(await screen.findByTestId("fiscal-key-source")).toHaveTextContent("settings.fiscal.keys.source.imported");
+  });
+
+  it("hides key generation in agt mode, explains the portal and warns about a generated key", async () => {
+    mockApis({ agt_mode: "agt" });
+    render(<FiscalSettingsCard />);
+    expect(await screen.findByText("settings.fiscal.keys.agtHint")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /settings.fiscal.keys.(generate|rotate)/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /settings.fiscal.keys.import.action/ })).toBeInTheDocument();
+    expect(screen.getByText("settings.fiscal.keys.generatedInAgt")).toBeInTheDocument();
+  });
+
+  it("imports a pasted key, shows the new source and keeps no copy in the browser", async () => {
+    mockApis({ agt_mode: "agt", has_private_key: false, public_key_pem: null, key_generated_at: null, key_source: null });
+    fiscalApi.importKey.mockResolvedValue({ data: { public_key_pem: "PUBLIC", key_generated_at: "2026-12-05T10:00:00" } });
+    render(<FiscalSettingsCard />);
+    fireEvent.change(await openImport(), { target: { value: `\n${privateKey}\n` } });
+    await confirmImport();
+    await waitFor(() => expect(fiscalApi.importKey).toHaveBeenCalledWith({ private_key_pem: privateKey }));
+    expect(await screen.findByTestId("fiscal-key-source")).toHaveTextContent("settings.fiscal.keys.source.imported");
+    expect(screen.getByLabelText("settings.fiscal.keys.publicKey")).toHaveValue("PUBLIC");
+    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain("c2VjcmV0");
+    expect(await openImport()).toHaveValue("");
+  });
+
+  it("clears the key and shows the server message when the import fails", async () => {
+    mockApis();
+    fiscalApi.importKey.mockRejectedValue(new axios.AxiosError("bad", undefined, undefined, undefined, {
+      status: 422, statusText: "", headers: {}, config: { headers: {} } as never, data: { detail: "A chave tem de ser RSA de 2048 bits ou mais" },
+    }));
+    render(<FiscalSettingsCard />);
+    const field = await openImport();
+    expect(screen.getByText("settings.fiscal.keys.import.replaceWarning")).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: privateKey } });
+    await confirmImport();
+    expect(await screen.findByText("A chave tem de ser RSA de 2048 bits ou mais")).toBeInTheDocument();
+    expect(field).toHaveValue("");
+    expect(screen.getByTestId("fiscal-key-source")).toHaveTextContent("settings.fiscal.keys.source.generated");
+  });
+
+  it("reads the key from a file", async () => {
+    mockApis();
+    fiscalApi.importKey.mockResolvedValue({ data: { public_key_pem: "PUBLIC", key_generated_at: "2026-12-05T10:00:00" } });
+    render(<FiscalSettingsCard />);
+    const field = await openImport();
+    const fileInput = screen.getByLabelText("settings.fiscal.keys.import.file");
+    // jsdom does not implement File.text().
+    await userEvent.upload(fileInput, Object.assign(new File([privateKey], "chave.pem"), { text: () => Promise.resolve(privateKey) }));
+    await waitFor(() => expect(field).toHaveValue(privateKey));
+    expect((fileInput as HTMLInputElement).value).toBe("");
+    await confirmImport();
+    await waitFor(() => expect(fiscalApi.importKey).toHaveBeenCalledWith({ private_key_pem: privateKey }));
+  });
+
+  it.each([
+    ["a public key", "-----BEGIN PUBLIC KEY-----\nABC\n-----END PUBLIC KEY-----"],
+    ["an encrypted key", "-----BEGIN ENCRYPTED PRIVATE KEY-----\nABC\n-----END ENCRYPTED PRIVATE KEY-----"],
+  ])("refuses %s without sending it", async (_label, text) => {
+    mockApis();
+    render(<FiscalSettingsCard />);
+    const field = await openImport();
+    fireEvent.change(field, { target: { value: text } });
+    await confirmImport();
+    expect(await screen.findByText("settings.fiscal.keys.import.invalid")).toBeInTheDocument();
+    expect(field).toHaveValue("");
+    expect(fiscalApi.importKey).not.toHaveBeenCalled();
   });
 });

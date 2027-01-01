@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -22,7 +22,8 @@ describe("FormSelect", () => {
     );
 
     await user.click(screen.getByRole("combobox", { name: "Animal" }));
-    expect(screen.getByText("Duke")).toBeVisible();
+    // The select opens on the animation frame after the press, not within the click.
+    await waitFor(() => expect(screen.getByText("Duke")).toBeVisible());
 
     await user.click(screen.getByText("Duke"));
     expect(onValueChange).toHaveBeenCalledWith("duke");
@@ -45,7 +46,7 @@ describe("FormSelect", () => {
     );
 
     await user.click(screen.getByRole("combobox", { name: "Animal" }));
-    await user.click(screen.getByRole("option", { name: "Registar novo animal" }));
+    await user.click(await screen.findByRole("option", { name: "Registar novo animal" }));
 
     expect(onValueChange).toHaveBeenCalledWith("__create_pet__");
   });

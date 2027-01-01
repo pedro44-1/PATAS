@@ -1,4 +1,7 @@
+import type { IssuableDocumentType } from "./invoice.js";
+
 export type VatRegime = "GERAL" | "SIMPLIFICADO" | "EXCLUSAO";
+export type FiscalKeySource = "generated" | "imported";
 export type FiscalSeriesStatus = "A" | "U" | "F";
 
 export interface FiscalSettings {
@@ -8,6 +11,7 @@ export interface FiscalSettings {
   has_private_key: boolean;
   public_key_pem: string | null;
   key_generated_at: string | null;
+  key_source: FiscalKeySource | null;
   vat_regime: VatRegime;
   eac_code: string;
   establishment_number: string;
@@ -22,6 +26,10 @@ export interface FiscalSettingsUpdate {
   vat_regime?: VatRegime;
   eac_code?: string;
   establishment_number?: string;
+}
+
+export interface FiscalKeyImport {
+  private_key_pem: string;
 }
 
 export interface FiscalKeyResponse {
@@ -44,7 +52,7 @@ export interface FiscalSeries {
 }
 
 export interface FiscalSeriesRequest {
-  document_type: "FT" | "FR" | "NC" | "RC";
+  document_type: IssuableDocumentType;
   series_year: number;
   contingency?: boolean;
 }

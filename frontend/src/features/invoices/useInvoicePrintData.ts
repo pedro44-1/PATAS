@@ -4,10 +4,14 @@ import type { TFunction } from "i18next";
 import { Clinic, clinicsApi } from "@/api/clinics";
 import { FiscalSettings, fiscalApi } from "@/api/fiscal";
 import { Invoice, invoicesApi } from "@/api/invoices";
-import { formatClinicDate } from "@/lib/format";
+import { amountInWords } from "@/lib/amount-in-words";
+import { formatClinicDate, formatClinicDateTime } from "@/lib/format";
 import { agtQrUrl } from "./AgtQrCode";
 
 const ANONYMOUS_CUSTOMER_NIF = "999999999";
+const MOCK_REQUEST_PREFIX = "MOCK-";
+
+type FiscalNotice = "mock" | "draft" | "cancelled" | "unknownMode" | "invalid" | "pending";
 
 export interface PrintParty {
   name: string;
@@ -32,10 +36,26 @@ export interface InvoicePrintView {
   notes: string[];
   states: string[];
   qrValue: string | null;
+  qrCaption: string;
   softwareMention: string;
+  amountInWords: string;
+  fiscalNotice: string | null;
 }
 
-export function invoicePrintView({ invoice, clinic, fiscal, reference }: InvoicePrintData, t: TFunction): InvoicePrintView {
+export const isReceipt = (invoice: Invoice) => invoice.document_type === "RG" || invoice.document_type === "RC";
+
+function fiscalNotice({ invoice, fiscal, mockSubmission }: InvoicePrintData): FiscalNotice | null {
+  if (fiscal?.agt_mode === "mock" || mockSubmission) return "mock";
+  if (!invoice.document_number) return "draft";
+  if (invoice.document_status === "A") return "cancelled";
+  if (!fiscal) return "unknownMode";
+  if (invoice.agt_status === "invalid") return "invalid";
+  return invoice.agt_status === "valid" ? null : "pending";
+}
+
+export function invoicePrintView(data: InvoicePrintData, t: TFunction): InvoicePrintView {
+  const { invoice, clinic, fiscal, reference } = data;
+  const notice = fiscalNotice(data);
   const cancelled = invoice.document_status === "A";
   const issued = Boolean(invoice.document_number);
   const issuer: PrintParty = {
@@ -49,9 +69,9 @@ export function invoicePrintView({ invoice, clinic, fiscal, reference }: Invoice
     ? { name: t("invoicePrint.consumerFinal"), nif: null, address: null, phone: null }
     : { name: invoice.customer_name ?? "—", nif: invoice.customer_nif, address: invoice.customer_address, phone: invoice.customer_phone };
 
-  const meta: PrintMetaItem[] = [{ label: t("invoicePrint.issueDate"), value: formatClinicDate(invoice.issued_at ?? invoice.created_at) }];
+  const meta: PrintMetaItem[] = [{ label: t("invoicePrint.issueDate"), value: formatClinicDateTime(invoice.issued_at ?? invoice.created_at) }];
   if (invoice.document_type === "FT" && invoice.due_at) meta.push({ label: t("invoicePrint.dueDate"), value: formatClinicDate(invoice.due_at) });
-  if ((invoice.document_type === "FR" || invoice.document_type === "RC") && invoice.payment_method) {
+  if ((invoice.document_type === "FR" || isReceipt(invoice)) && invoice.payment_method) {
     meta.push({ label: t("invoicePrint.paymentMethod"), value: t(`invoices.paymentMethod.${invoice.payment_method}`) });
   }
   if (reference?.document_number) meta.push({ label: t("invoicePrint.reference"), value: reference.document_number });
@@ -65,7 +85,7 @@ export function invoicePrintView({ invoice, clinic, fiscal, reference }: Invoice
   const documentState = cancelled ? t("invoicePrint.stateCancelled") : issued ? t("invoicePrint.stateIssued") : t("invoicePrint.stateDraft");
   const states = [t("invoicePrint.stateDocument", { state: documentState })];
   if (invoice.document_type === "FT" && issued && !cancelled) states.push(t("invoicePrint.statePayment", { state: t(`invoices.status.${invoice.status}`) }));
-  states.push(t("invoicePrint.stateAgt", { state: t(`invoices.agtStatus.${invoice.agt_status}`) }));
+  states.push(t("invoicePrint.stateAgt", { state: t(`invoices.agtStatus.${notice === "mock" ? "draft" : invoice.agt_status}`) }));
 
   return {
     cancelled,
@@ -77,6 +97,9 @@ export function invoicePrintView({ invoice, clinic, fiscal, reference }: Invoice
     notes: notes.filter((note): note is string => Boolean(note)),
     states,
     qrValue: issued && issuer.nif && invoice.document_number ? agtQrUrl(issuer.nif, invoice.document_number) : null,
+    qrCaption: t(notice ? "invoicePrint.qrCaptionUnvalidated" : "invoicePrint.qrCaption"),
+    amountInWords: amountInWords(invoice.amount),
+    fiscalNotice: notice && t(`invoicePrint.fiscalNotice.${notice}`),
     softwareMention: fiscal?.software_validation_number
       ? t("invoicePrint.software", { number: fiscal.software_validation_number })
       : t("invoicePrint.softwarePending"),
@@ -88,6 +111,7 @@ export interface InvoicePrintData {
   clinic: Clinic | null;
   fiscal: FiscalSettings | null;
   reference: Invoice | null;
+  mockSubmission: boolean;
 }
 
 export interface TaxSummaryRow {
@@ -149,10 +173,11 @@ export function useInvoicePrintData(invoiceId: number) {
     setFailed(false);
     invoicesApi.get(invoiceId)
       .then(async ({ data: invoice }) => {
-        const [clinic, fiscal, reference] = await Promise.allSettled([
+        const [clinic, fiscal, reference, agt] = await Promise.allSettled([
           clinicsApi.get(),
           fiscalApi.getSettings(),
           invoice.reference_invoice_id ? invoicesApi.get(invoice.reference_invoice_id) : Promise.resolve(null),
+          invoice.document_number ? invoicesApi.agtStatus(invoiceId) : Promise.resolve(null),
         ]);
         if (!active) return;
         setData({
@@ -160,6 +185,7 @@ export function useInvoicePrintData(invoiceId: number) {
           clinic: clinic.status === "fulfilled" ? clinic.value.data : null,
           fiscal: fiscal.status === "fulfilled" ? fiscal.value.data : null,
           reference: reference.status === "fulfilled" && reference.value ? reference.value.data : null,
+          mockSubmission: agt.status === "fulfilled" && Boolean(agt.value?.data.request_id?.startsWith(MOCK_REQUEST_PREFIX)),
         });
       })
       .catch(() => { if (active) setFailed(true); })

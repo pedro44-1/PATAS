@@ -19,7 +19,7 @@ API modules translate frontend requests/responses to the backend `/api/v1` contr
 - Preserve the appointment list client's single-date compatibility while serializing agenda intervals as `date_from` and `date_to`.
 - Refresh rotation is single-flight; logout and password change send the refresh token and replace/clear both stored tokens atomically.
 - `apiErrorMessage` prefers a flow-specific status key, then a human-readable backend string `detail` (except for `401`) or a backend-authored validation message (`Value error, …` from our Pydantic validators), then the localized status message; never render raw FastAPI field errors or machine codes.
-- Invoice clients cover draft create/update, `issue`, `cancel`, `credit-note`, `receipt`, `correct`, `agt-status` and `agt-refresh`; the fiscal client covers settings, key generation, series (list/sync/request) and VAT exemptions. Tax, totals, numbers and AGT state come from the backend and are never calculated or fabricated in the browser.
+- Invoice clients cover draft create/update, `issue`, `cancel`, `credit-note`, `receipt`, `correct`, `agt-status` and `agt-refresh`; the fiscal client covers settings, key generation and import, series (list/sync/request) and VAT exemptions. Tax, totals, numbers and AGT state come from the backend and are never calculated or fabricated in the browser.
 
 ## Work Guidance
 

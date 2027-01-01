@@ -41,7 +41,7 @@ type DraftLine = {
 };
 type InvoiceForm = { owner_id: number; appointment_id: number | null; document_type: "FT" | "FR"; payment_method: PaymentMethod; items: DraftLine[] };
 
-const DOCUMENT_TYPES: InvoiceDocumentType[] = ["FT", "FR", "NC", "RC"];
+const DOCUMENT_TYPES: InvoiceDocumentType[] = ["FT", "FR", "NC", "RG", "RC"];
 const AGT_STATUSES: AgtStatus[] = ["pending", "submitted", "valid", "invalid"];
 const REGIME_ONLY_EXEMPTIONS = new Set(["M00", "M04"]);
 
@@ -342,7 +342,8 @@ export default function Invoices() {
       actions.push({ key: "issue", label: t("invoices.actions.issue"), icon: Send, onClick: () => setIssueTarget(invoice) });
       actions.push({ key: "discard", label: t("invoices.actions.discard"), icon: X, onClick: () => setDiscardTarget(invoice), variant: "ghost" });
     } else if (isIssued(invoice)) {
-      const active = !isCancelled(invoice);
+      const legacyReceipt = invoice.document_type === "RC";
+      const active = !isCancelled(invoice) && !legacyReceipt;
       if (active && invoice.document_type === "FT" && invoice.status === "sent") {
         actions.push({ key: "receipt", label: t("invoices.actions.receipt"), icon: Receipt, onClick: () => setReceiptTarget(invoice) });
       }
@@ -352,7 +353,7 @@ export default function Invoices() {
       if (active && !(invoice.document_type === "FT" && invoice.status === "paid")) {
         actions.push({ key: "cancel", label: t("invoices.actions.cancel"), icon: Ban, onClick: () => setCancelTarget(invoice), variant: "ghost" });
       }
-      if (invoice.agt_status === "invalid") {
+      if (invoice.agt_status === "invalid" && !legacyReceipt) {
         actions.push({ key: "correct", label: t("invoices.actions.correct"), icon: FilePen, onClick: () => { void correct(invoice); } });
       }
       actions.push({ key: "print", label: t("invoices.actions.print"), icon: Printer, onClick: () => openPrint(invoice) });
@@ -364,7 +365,7 @@ export default function Invoices() {
   }
 
   const statusFilterOptions = ["", "draft", "sent", "paid", "cancelled"].map((value) => ({ value, label: t(`invoices.filter.${value || "all"}`) }));
-  const documentTypeFilterOptions = [{ value: "", label: t("invoices.filter.allDocumentTypes") }, ...DOCUMENT_TYPES.map((value) => ({ value, label: t(`invoices.documentTypeShort.${value}`) }))];
+  const documentTypeFilterOptions = [{ value: "", label: t("invoices.filter.allDocumentTypes") }, ...DOCUMENT_TYPES.map((value) => ({ value, label: t(value === "RC" ? "invoices.filter.legacyReceipt" : `invoices.documentTypeShort.${value}`) }))];
   const agtFilterOptions = [{ value: "", label: t("invoices.filter.allAgtStatuses") }, ...AGT_STATUSES.map((value) => ({ value, label: t(`invoices.agtStatus.${value}`) }))];
 
   return <div className="space-y-6 animate-fade-in">

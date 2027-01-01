@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { PawMark } from "@/components/PawMark";
 import { formatClinicDate, formatKz } from "@/lib/format";
 import AgtQrCode from "./AgtQrCode";
-import { exemptionMentions, formatQuantity, formatRate, InvoicePrintData, invoicePrintView, taxSummary } from "./useInvoicePrintData";
+import { exemptionMentions, formatQuantity, formatRate, InvoicePrintData, invoicePrintView, isReceipt, taxSummary } from "./useInvoicePrintData";
 
 export default function InvoiceA4({ data, mode }: { data: InvoicePrintData; mode: "color" | "bw" }) {
   const { t } = useTranslation();
@@ -24,25 +24,29 @@ export default function InvoiceA4({ data, mode }: { data: InvoicePrintData; mode
         <span className={`inv-chip${view.cancelled ? " inv-chip--danger" : ""}`}>{view.chip}</span>
       </header>
 
+      {view.fiscalNotice && <p className="inv-notice" role="note"><strong>{t("invoicePrint.noFiscalValue")}</strong> {view.fiscalNotice}</p>}
+
       <section className="inv-a4__parties">
         <div className="inv-party">
           <h3>{t("invoicePrint.issuer")}</h3>
           <strong>{view.issuer.name}</strong>
-          {view.issuer.nif && <p>{t("invoicePrint.nif", { nif: view.issuer.nif })}</p>}
-          {view.issuer.address && <p>{t("invoicePrint.addressLine", { address: view.issuer.address })}</p>}
+          <p>{t("invoicePrint.nif", { nif: view.issuer.nif ?? t("invoicePrint.notProvided") })}</p>
+          <p>{t("invoicePrint.addressLine", { address: view.issuer.address || t("invoicePrint.notProvided") })}</p>
           {view.issuer.phone && <p>{t("invoicePrint.phone", { phone: view.issuer.phone })}</p>}
         </div>
         {view.qrValue && (
           <figure className="inv-qr">
             <AgtQrCode value={view.qrValue} label={t("invoicePrint.qrLabel")} className="inv-qr__code" />
-            <figcaption>{t("invoicePrint.qrCaption")}</figcaption>
+            <figcaption>{view.qrCaption}</figcaption>
           </figure>
         )}
         <div className="inv-party inv-party--right">
           <h3>{t("invoicePrint.customer")}</h3>
           <strong>{view.customer.name}</strong>
-          {view.customer.nif && <p>{t("invoicePrint.nif", { nif: view.customer.nif })}</p>}
-          {view.customer.address && <p>{t("invoicePrint.addressLine", { address: view.customer.address })}</p>}
+          {view.customer.nif && <>
+            <p>{t("invoicePrint.nif", { nif: view.customer.nif })}</p>
+            <p>{t("invoicePrint.addressLine", { address: view.customer.address || t("invoicePrint.notProvided") })}</p>
+          </>}
           {view.customer.phone && <p>{t("invoicePrint.phone", { phone: view.customer.phone })}</p>}
         </div>
       </section>
@@ -88,7 +92,7 @@ export default function InvoiceA4({ data, mode }: { data: InvoicePrintData; mode
             {invoice.items.map((item) => (
               <tr key={item.id}>
                 <td className="inv-col-code">{item.code ?? "—"}</td>
-                <td className="inv-col-desc">{item.description}</td>
+                <td className="inv-col-desc">{item.description}{Number(item.settlement_amount) > 0 && <small>{t("invoicePrint.discount", { amount: formatKz(item.settlement_amount) })}</small>}</td>
                 <td className="inv-num">{formatKz(item.unit_price)}</td>
                 <td className="inv-num">{item.unit}</td>
                 <td className="inv-num">{formatQuantity(item.quantity)}</td>
@@ -100,7 +104,7 @@ export default function InvoiceA4({ data, mode }: { data: InvoicePrintData; mode
         </table>
       )}
 
-      {invoice.document_type === "RC" && data.reference && (
+      {isReceipt(invoice) && data.reference && (
         <table className="inv-a4__lines" data-testid="invoice-settled">
           <thead>
             <tr>
@@ -164,6 +168,7 @@ export default function InvoiceA4({ data, mode }: { data: InvoicePrintData; mode
             <span>{t("invoicePrint.grossTotal")}</span>
             <strong>{formatKz(invoice.amount)}</strong>
           </p>
+          <p className="inv-summary__words"><strong>{t("invoicePrint.inWords")}</strong> {view.amountInWords}</p>
         </section>
       </div>
 
