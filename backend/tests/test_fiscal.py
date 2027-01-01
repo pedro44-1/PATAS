@@ -1,0 +1,175 @@
+import json
+
+
+def test_settings_defaults_without_configuration(client, vet_headers):
+    response = client.get("/api/v1/fiscal/settings", headers=vet_headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["enabled"] is False
+    assert data["has_private_key"] is False
+    assert data["has_agt_password"] is False
+    assert data["vat_regime"] == "GERAL"
+    assert data["eac_code"] == "75000"
+    assert data["agt_mode"] == "mock"
+
+
+def test_update_settings_encrypts_password_and_never_returns_secrets(client, admin_headers, db_session, clinic):
+    from src.models.audit_log import AuditLog
+    from src.models.fiscal import ClinicFiscalSettings
+    from src.services.agt.keys import decrypt_secret
+
+    response = client.put("/api/v1/fiscal/settings", headers=admin_headers, json={
+        "enabled": True,
+        "agt_username": "clinica-agt",
+        "agt_password": "segredo-muito-forte",
+        "vat_regime": "SIMPLIFICADO",
+        "eac_code": "75000",
+        "establishment_number": "2",
+    })
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["has_agt_password"] is True
+    assert data["vat_regime"] == "SIMPLIFICADO"
+    assert data["establishment_number"] == "2"
+    body = json.dumps(data)
+    assert "segredo-muito-forte" not in body
+    assert "agt_password_enc" not in body and "private_key_enc" not in body
+
+    stored = db_session.query(ClinicFiscalSettings).filter_by(clinic_id=clinic.id).one()
+    assert stored.agt_password_enc != "segredo-muito-forte"
+    assert decrypt_secret(stored.agt_password_enc) == "segredo-muito-forte"
+    audits = db_session.query(AuditLog).filter(AuditLog.resource == "fiscal_settings").all()
+    assert audits and all("segredo" not in (entry.details or "") for entry in audits)
+
+    keep = client.put("/api/v1/fiscal/settings", headers=admin_headers, json={"enabled": False})
+    assert keep.json()["has_agt_password"] is True
+    assert keep.json()["enabled"] is False
+    invalid = client.put("/api/v1/fiscal/settings", headers=admin_headers, json={"eac_code": "abc"})
+    assert invalid.status_code == 422
+
+
+def test_generate_key_and_rotation(client, admin_headers, db_session, clinic):
+    from src.models.audit_log import AuditLog
+    from src.models.fiscal import ClinicFiscalSettings
+    from src.services.agt.keys import load_issuer_key, public_key_pem
+
+    first = client.post("/api/v1/fiscal/keys/generate", headers=admin_headers)
+    assert first.status_code == 200, first.text
+    pem = first.json()["public_key_pem"]
+    assert pem.startswith("-----BEGIN PUBLIC KEY-----")
+    assert "PRIVATE" not in json.dumps(first.json())
+
+    stored = db_session.query(ClinicFiscalSettings).filter_by(clinic_id=clinic.id).one()
+    assert "PRIVATE KEY" not in stored.private_key_enc
+    assert public_key_pem(load_issuer_key(stored.private_key_enc)) == pem
+
+    assert client.post("/api/v1/fiscal/keys/generate", headers=admin_headers).status_code == 409
+    rotated = client.post("/api/v1/fiscal/keys/generate?rotate=true", headers=admin_headers)
+    assert rotated.status_code == 200
+    assert rotated.json()["public_key_pem"] != pem
+
+    settings_body = client.get("/api/v1/fiscal/settings", headers=admin_headers).json()
+    assert settings_body["has_private_key"] is True
+    assert "PRIVATE" not in json.dumps(settings_body)
+    for entry in db_session.query(AuditLog).filter(AuditLog.resource == "fiscal_settings").all():
+        assert "PRIVATE" not in (entry.details or "")
+
+
+def test_request_and_sync_series(client, admin_headers, fiscal_settings, mock_agt):
+    from src.core.timezones import local_today
+    from src.services.agt.signing import verify_jws
+
+    year = local_today().year
+    response = client.post("/api/v1/fiscal/series/request", headers=admin_headers, json={
+        "document_type": "FT", "series_year": year,
+    })
+    assert response.status_code == 200, response.text
+    series = response.json()
+    assert series["document_type"] == "FT"
+    assert series["series_year"] == year
+    assert series["first_number"] == 1
+    assert series["last_number"] == 1000
+    assert series["next_number"] == 1
+    assert series["status"] == "A"
+
+    operation, payload = mock_agt.calls[-1]
+    assert operation == "solicitarSerie"
+    assert payload["seriesContingencyIndicator"] == "N"
+    assert payload["establishmentNumber"] == "1"
+    signed = verify_jws(payload["jwsSignature"], fiscal_settings.public_key_pem)
+    assert list(signed) == [
+        "taxRegistrationNumber", "seriesYear", "documentType", "establishmentNumber", "seriesContingencyIndicator",
+    ]
+
+    listed = client.get("/api/v1/fiscal/series", headers=admin_headers).json()
+    assert [item["series_code"] for item in listed] == [series["series_code"]]
+    synced = client.post("/api/v1/fiscal/series/sync", headers=admin_headers)
+    assert synced.status_code == 200, synced.text
+    assert [item["series_code"] for item in synced.json()] == [series["series_code"]]
+
+
+def test_request_series_rejects_invalid_year(client, admin_headers, fiscal_settings, mock_agt):
+    from src.core.timezones import local_today
+
+    response = client.post("/api/v1/fiscal/series/request", headers=admin_headers, json={
+        "document_type": "FT", "series_year": local_today().year - 1,
+    })
+    assert response.status_code == 422
+    assert mock_agt.calls == []
+
+
+def test_series_request_maps_agt_failures(client, admin_headers, fiscal_settings, mock_agt):
+    from src.core.timezones import local_today
+    from src.services.agt.client import AgtRejectedError, AgtTransientError
+
+    body = {"document_type": "FT", "series_year": local_today().year}
+    mock_agt.fail_next = [AgtTransientError("A AGT não respondeu")]
+    assert client.post("/api/v1/fiscal/series/request", headers=admin_headers, json=body).status_code == 503
+    mock_agt.fail_next = [AgtRejectedError("A AGT recusou o pedido: E33", [{"idError": "E33"}])]
+    rejected = client.post("/api/v1/fiscal/series/request", headers=admin_headers, json=body)
+    assert rejected.status_code == 422
+    assert "E33" in rejected.json()["detail"]
+
+
+def test_series_request_requires_key(client, admin_headers):
+    response = client.post("/api/v1/fiscal/series/request", headers=admin_headers, json={
+        "document_type": "FT", "series_year": 2030,
+    })
+    assert response.status_code == 409
+
+
+def test_vat_exemptions_list(client, receptionist_headers):
+    response = client.get("/api/v1/fiscal/vat-exemptions", headers=receptionist_headers)
+    assert response.status_code == 200
+    codes = {item["code"]: item["mention"] for item in response.json()}
+    assert codes["M00"] == "IVA - Regime Simplificado"
+    assert "M04" in codes
+
+
+def test_fiscal_management_is_admin_only(client, vet_headers, receptionist_headers):
+    for headers in (vet_headers, receptionist_headers):
+        assert client.get("/api/v1/fiscal/settings", headers=headers).status_code == 200
+        assert client.put("/api/v1/fiscal/settings", headers=headers, json={"enabled": True}).status_code == 403
+        assert client.post("/api/v1/fiscal/keys/generate", headers=headers).status_code == 403
+        assert client.get("/api/v1/fiscal/series", headers=headers).status_code == 403
+        assert client.post("/api/v1/fiscal/series/sync", headers=headers).status_code == 403
+        assert client.post(
+            "/api/v1/fiscal/series/request", headers=headers, json={"document_type": "FT", "series_year": 2030}
+        ).status_code == 403
+
+
+def test_fiscal_data_is_tenant_scoped(client, admin_headers, db_session, issuer_keypair):
+    from conftest import make_fiscal_settings, make_series
+
+    from src.models.clinic import Clinic
+
+    other = Clinic(name="Outra clínica", nif="5000111222")
+    db_session.add(other)
+    db_session.commit()
+    make_fiscal_settings(db_session, other.id, issuer_keypair, vat_regime="EXCLUSAO", agt_username="outra")
+    make_series(db_session, other.id, "FT")
+
+    settings_body = client.get("/api/v1/fiscal/settings", headers=admin_headers).json()
+    assert settings_body["enabled"] is False
+    assert settings_body["agt_username"] is None
+    assert client.get("/api/v1/fiscal/series", headers=admin_headers).json() == []

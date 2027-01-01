@@ -1,4 +1,15 @@
-version: "3.9"
+x-agt-env: &agt-env
+  AGT_MODE: ${AGT_MODE:-mock}
+  AGT_BASE_URL: ${AGT_BASE_URL:-https://sifphml.minfin.gov.ao/sigt/fe/v1}
+  AGT_SCHEMA_VERSION: ${AGT_SCHEMA_VERSION:-1.0}
+  AGT_TIMEOUT_SECONDS: ${AGT_TIMEOUT_SECONDS:-30}
+  AGT_SOFTWARE_PRODUCT_ID: ${AGT_SOFTWARE_PRODUCT_ID:-PATAS}
+  AGT_SOFTWARE_PRODUCT_VERSION: ${AGT_SOFTWARE_PRODUCT_VERSION:-1.0.0}
+  AGT_SOFTWARE_VALIDATION_NUMBER: ${AGT_SOFTWARE_VALIDATION_NUMBER:-}
+  AGT_SOFTWARE_PRIVATE_KEY_PATH: ${AGT_SOFTWARE_PRIVATE_KEY_FILE:+/run/secrets/agt_software_key.pem}
+  FISCAL_KEY_ENCRYPTION_KEY: ${FISCAL_KEY_ENCRYPTION_KEY:-}
+  AGT_WORKER_ENABLED: ${AGT_WORKER_ENABLED:-false}
+  AGT_POLL_INTERVAL_SECONDS: ${AGT_POLL_INTERVAL_SECONDS:-30}
 
 services:
   db:
@@ -33,11 +44,28 @@ services:
       timeout: 3s
       retries: 5
 
-  backend:
+  migrate:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
+    image: patas-backend:local
+    command: alembic upgrade head
+    container_name: patas_migrate
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql://patas:${POSTGRES_PASSWORD:-patas_dev_password}@db:5432/patas
+      SECRET_KEY: ${SECRET_KEY:-change-me-in-production}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-change-me-in-production}
+      APP_ENV: ${APP_ENV:-development}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+
+  backend:
+    image: patas-backend:local
+    command: ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--proxy-headers", "--forwarded-allow-ips=*"]
     container_name: patas_backend
     restart: unless-stopped
     environment:
@@ -46,10 +74,18 @@ services:
       SECRET_KEY: ${SECRET_KEY:-change-me-in-production}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-change-me-in-production}
       APP_ENV: ${APP_ENV:-development}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:80}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
+      WHATSAPP_ENABLED: ${WHATSAPP_ENABLED:-false}
+      WHATSAPP_GRAPH_API_VERSION: ${WHATSAPP_GRAPH_API_VERSION:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      WHATSAPP_REQUEST_TIMEOUT_SECONDS: ${WHATSAPP_REQUEST_TIMEOUT_SECONDS:-10}
+      <<: *agt-env
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
     healthcheck:
@@ -60,15 +96,35 @@ services:
       start_period: 15s
     volumes:
       - ./backend:/app
+      - ${AGT_SOFTWARE_PRIVATE_KEY_FILE:-/dev/null}:/run/secrets/agt_software_key.pem:ro
+
+  agt-worker:
+    image: patas-backend:local
+    container_name: patas_agt_worker
+    restart: unless-stopped
+    command: ["python", "scripts/agt_worker.py"]
+    environment:
+      DATABASE_URL: postgresql://patas:${POSTGRES_PASSWORD:-patas_dev_password}@db:5432/patas
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: ${SECRET_KEY:-change-me-in-production}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-change-me-in-production}
+      APP_ENV: ${APP_ENV:-development}
+      <<: *agt-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+      - ${AGT_SOFTWARE_PRIVATE_KEY_FILE:-/dev/null}:/run/secrets/agt_software_key.pem:ro
 
   frontend:
     build:
-      context: ./frontend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: frontend/Dockerfile
     container_name: patas_frontend
     restart: unless-stopped
-    environment:
-      VITE_API_URL: http://localhost:80
     depends_on:
       - backend
 
@@ -80,28 +136,10 @@ services:
     restart: unless-stopped
     ports:
       - "80:80"
-      # 443 mapped only when SSL certs are provisioned by certbot
-      # Uncomment next line for production with HTTPS:
-      # - "443:443"
     depends_on:
       - backend
       - frontend
-    volumes:
-      - ./nginx-lb/nginx-ssl.conf:/etc/nginx/nginx.conf
-      - certbot_www:/var/www/certbot
-      - certbot_conf:/etc/letsencrypt
-
-  certbot:
-    image: certbot/certbot:latest
-    container_name: patas_certbot
-    volumes:
-      - certbot_www:/var/www/certbot
-      - certbot_conf:/etc/letsencrypt
-    entrypoint: >
-      sh -c "trap exit TERM; while :; do sleep 12h & wait $${!}; certbot renew; done"
 
 volumes:
   db_data:
   redis_data:
-  certbot_www:
-  certbot_conf:

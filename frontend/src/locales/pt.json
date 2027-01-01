@@ -4,13 +4,18 @@
     "tagline": "Clínica Veterinária"
   },
   "nav": {
+    "main": "Operação",
+    "system": "Sistema",
     "dashboard": "Painel",
+    "waitingRoom": "Sala de espera",
+    "clinicalAppointment": "Atendimento clínico",
     "appointments": "Consultas",
     "owners": "Donos",
     "pets": "Animais",
     "treatments": "Tratamentos",
-    "invoices": "Faturas",
+    "invoices": "Facturas",
     "settings": "Configurações",
+    "users": "Utilizadores",
     "logout": "Terminar sessão"
   },
   "auth": {
@@ -20,7 +25,40 @@
     "loginButton": "Entrar na conta",
     "loggingIn": "A iniciar sessão...",
     "loginError": "Email ou palavra-passe incorretos",
-    "demoUsers": "Utilizadores de demonstração"
+    "demoUsers": "Utilizadores de demonstração",
+    "welcome": "Bem-vindo de volta",
+    "accessHint": "Aceda ao espaço de gestão da sua clínica.",
+    "demoHint": "Acesso rápido de demonstração",
+    "showPassword": "Mostrar palavra-passe",
+    "hidePassword": "Ocultar palavra-passe",
+    "secureAccess": "Acesso seguro para a sua equipa",
+    "location": "PATAS · Luanda, Angola",
+    "noClinic": "Ainda não tem uma clínica?",
+    "registerClinic": "Criar clínica",
+    "registerTitle": "Criar a sua clínica",
+    "registerHint": "Registe a clínica e a primeira conta de administrador.",
+    "registerError": "Não foi possível criar a clínica.",
+    "clinicName": "Nome da clínica",
+    "clinicNif": "NIF da clínica",
+    "adminName": "Nome do administrador",
+    "passwordRules": "Mínimo de 8 caracteres, com uma maiúscula e um número.",
+    "createClinic": "Criar clínica",
+    "backToLogin": "Voltar ao início de sessão",
+    "passwordChangeTitle": "Defina a sua palavra-passe",
+    "passwordChangeHint": "A conta foi criada com uma palavra-passe temporária. Altere-a para continuar.",
+    "currentPassword": "Palavra-passe temporária",
+    "newPassword": "Nova palavra-passe",
+    "confirmPassword": "Confirmar nova palavra-passe",
+    "passwordMismatch": "As novas palavras-passe não coincidem.",
+    "passwordChangeError": "Não foi possível alterar a palavra-passe.",
+    "changePassword": "Alterar palavra-passe",
+    "logoutInstead": "Terminar sessão"
+  },
+  "apiErrors": {
+    "sessionExpired": "A sessão expirou. Inicie sessão novamente.",
+    "forbidden": "Não tem permissão para executar esta ação.",
+    "conflict": "A ação entra em conflito com o estado atual. Atualize os dados e tente novamente.",
+    "validation": "Existem dados inválidos ou em falta. Reveja o formulário."
   },
   "dashboard": {
     "title": "Painel",
@@ -29,12 +67,35 @@
     "greetingEvening": "Boa noite",
     "upcoming": "Próximas consultas",
     "noUpcoming": "Nenhuma consulta agendada",
+    "viewAll": "Ver todas",
+    "schedule": "Agendar nova consulta",
+    "todayAppointments": "Consultas de hoje",
+    "defaultReason": "Consulta",
+    "cards": {
+      "pets": "Animais registados",
+      "owners": "Donos",
+      "today": "Consultas hoje",
+      "upcoming": "Próximas consultas"
+    },
+    "quickActions": {
+      "title": "Ações rápidas",
+      "appointment": "Agendar consulta",
+      "pet": "Registar animal",
+      "owner": "Adicionar dono",
+      "invoice": "Criar factura"
+    },
+    "summary": {
+      "title": "Resumo do dia",
+      "count_one": "{{count}} consulta",
+      "count_other": "{{count}} consultas"
+    },
     "stats": {
       "pets": "Animais",
       "owners": "Donos",
       "appointments": "Consultas",
       "treatments": "Tratamentos"
-    }
+    },
+    "loadError": "Não foi possível carregar o painel."
   },
   "appointments": {
     "title": "Consultas",
@@ -42,17 +103,42 @@
     "edit": "Editar Consulta",
     "noResults": "Nenhuma consulta para este dia",
     "create": "Registar Consulta",
+    "saving": "A agendar...",
+    "dateRange": {
+      "from": "Data inicial",
+      "to": "Data final",
+      "label": "{{start}} a {{end}}"
+    },
     "form": {
       "animal": "Animal",
       "selectAnimal": "Selecionar animal",
+      "createAnimal": "Registar novo animal",
+      "vet": "Veterinário",
+      "selectVet": "Selecionar veterinário",
       "dateTime": "Data e Hora",
       "reason": "Motivo da Consulta",
       "reasonPlaceholder": "Ex: Vacinação, Consulta geral, Exame de sangue",
+      "service": "Tipo de serviço",
+      "selectService": "Selecionar serviço",
       "notes": "Notas",
       "notesPlaceholder": "Notas adicionais",
       "duration": "Duração",
       "weight": "Peso registado (kg)",
-      "weightPlaceholder": "Ex: 12.5"
+      "weightPlaceholder": "Ex: 12.5",
+      "animalRequired": "Escolha o animal da consulta.",
+      "vetRequired": "Escolha o veterinário."
+    },
+    "quickPet": {
+      "title": "Registo rápido de animal",
+      "hint": "Crie o animal sem perder os dados da consulta.",
+      "noOwners": "É necessário ter um dono registado para criar o animal.",
+      "createOwner": "Registar novo dono",
+      "create": "Registar e selecionar"
+    },
+    "quickOwner": {
+      "title": "Registo rápido de dono",
+      "hint": "Crie o dono sem perder os dados do animal e da consulta.",
+      "create": "Registar e selecionar"
     },
     "table": {
       "time": "Hora",
@@ -60,18 +146,36 @@
       "reason": "Motivo",
       "duration": "Duração",
       "status": "Estado",
-      "actions": "Ações"
+      "actions": "Ações",
+      "vet": "Veterinário"
     },
     "status": {
       "scheduled": "Agendada",
+      "in-progress": "Em atendimento",
       "completed": "Concluída",
       "cancelled": "Cancelada",
       "no-show": "Faltou"
     },
     "actions": {
+      "start": "Iniciar",
       "complete": "Concluir",
-      "cancel": "Cancelar"
-    }
+      "cancel": "Cancelar",
+      "noShow": "Faltou",
+      "reschedule": "Reagendar",
+      "record": "Ficha"
+    },
+    "cancelReason": "Motivo do cancelamento",
+    "noShowReason": "Motivo da falta",
+    "error": "Não foi possível atualizar a consulta.",
+    "reschedule": {
+      "title": "Reagendar consulta",
+      "hint": "Altere a data, a duração ou o veterinário de {{name}}.",
+      "save": "Guardar alterações"
+    },
+    "rescheduled": "Consulta reagendada.",
+    "created": "Consulta agendada.",
+    "cancelTitle": "Cancelar a consulta de {{name}}?",
+    "noShowTitle": "Registar falta de {{name}}?"
   },
   "owners": {
     "title": "Donos",
@@ -80,8 +184,14 @@
     "noResults": "Nenhum dono encontrado",
     "clearSearch": "Limpar pesquisa",
     "search": "Pesquisar por nome, email ou telefone...",
-    "count": "{{count}} dono registado",
-    "count_plural": "{{count}} donos registados",
+    "count_one": "{{count}} dono registado",
+    "count_other": "{{count}} donos registados",
+    "create": "Criar dono",
+    "createHint": "Registar um novo dono",
+    "editing": "A editar {{name}}",
+    "saveChanges": "Guardar alterações",
+    "archiveConfirm": "{{name}} e os respetivos animais deixam de aparecer nas listas. O histórico mantém-se.",
+    "error": "Não foi possível atualizar o dono.",
     "form": {
       "name": "Nome completo",
       "phone": "Telefone",
@@ -90,6 +200,8 @@
       "emailPlaceholder": "email@exemplo.com",
       "address": "Endereço",
       "addressPlaceholder": "Rua, número, bairro",
+      "nif": "NIF",
+      "nifPlaceholder": "NIF do dono",
       "notes": "Notas",
       "notesPlaceholder": "Notas adicionais"
     },
@@ -99,7 +211,13 @@
       "email": "Email",
       "address": "Endereço",
       "actions": "Ações"
-    }
+    },
+    "archiveTitle": "Arquivar dono?",
+    "archived": "{{name}} foi arquivado.",
+    "created": "Dono criado.",
+    "updated": "Alterações guardadas.",
+    "editNamed": "Editar {{name}}",
+    "archiveNamed": "Arquivar {{name}}"
   },
   "pets": {
     "title": "Animais",
@@ -107,8 +225,22 @@
     "edit": "Editar Animal",
     "noResults": "Nenhum animal encontrado",
     "search": "Pesquisar por nome, espécie ou raça...",
-    "count": "{{count}} animal registado",
-    "count_plural": "{{count}} animais registados",
+    "count_one": "{{count}} animal registado",
+    "count_other": "{{count}} animais registados",
+    "create": "Registar Animal",
+    "createHint": "Registar um novo animal",
+    "editing": "A editar {{name}}",
+    "saveChanges": "Guardar Alterações",
+    "archiveConfirm": "{{name}} deixa de aparecer nas listas e não pode ter novas consultas. O histórico mantém-se.",
+    "error": "Não foi possível atualizar o animal.",
+    "history": "Ver histórico",
+    "age": {
+      "lessThanMonth": "< 1 mês",
+      "months_one": "{{count}} mês",
+      "months_other": "{{count}} meses",
+      "years_one": "{{count}} ano",
+      "years_other": "{{count}} anos"
+    },
     "form": {
       "owner": "Dono",
       "selectOwner": "Selecionar dono",
@@ -125,7 +257,8 @@
       "notes": "Notas",
       "notesPlaceholder": "Notas adicionais",
       "ageDisplay": "{{age}} de idade",
-      "birthDateFormatted": "nasc. {{date}}"
+      "birthDateFormatted": "nasc. {{date}}",
+      "ownerRequired": "Escolha o dono do animal."
     },
     "table": {
       "animal": "Animal",
@@ -137,12 +270,14 @@
     },
     "detail": {
       "title": "Detalhes do Animal",
+      "notFound": "Animal não encontrado.",
+      "backToList": "Voltar à lista",
       "tabs": {
         "appointments": "Consultas",
         "weight": "Peso",
         "diagnostics": "Diagnósticos",
         "treatments": "Tratamentos",
-        "invoices": "Faturas"
+        "invoices": "Facturas"
       },
       "weight": {
         "history": "Histórico de Peso",
@@ -155,16 +290,19 @@
       "diagnostics": {
         "noData": "Nenhum diagnóstico registado",
         "noDataHint": "Os diagnósticos são registados após as consultas",
-        "prescription": "Prescrição"
+        "prescription": "Prescrição",
+        "unspecified": "Diagnóstico não especificado"
       },
       "appointments": {
-        "noData": "Nenhuma consulta registada"
+        "noData": "Nenhuma consulta registada",
+        "encounter": "Atendimento"
       },
       "treatments": {
         "noData": "Nenhum tratamento registado"
       },
       "invoices": {
-        "noData": "Nenhuma fatura registada"
+        "noData": "Nenhuma factura registada",
+        "ownerLevel": "Do dono"
       }
     },
     "species": {
@@ -175,20 +313,50 @@
       "Coelho": "Coelho",
       "Réptil": "Réptil",
       "Outro": "Outro"
-    }
+    },
+    "archiveTitle": "Arquivar animal?",
+    "archived": "{{name}} foi arquivado.",
+    "created": "Animal registado.",
+    "updated": "Alterações guardadas.",
+    "editNamed": "Editar {{name}}",
+    "archiveNamed": "Arquivar {{name}}"
   },
   "treatments": {
     "title": "Tratamentos",
     "new": "Novo Tratamento",
     "edit": "Editar Tratamento",
     "noResults": "Nenhum tratamento registado",
+    "count_one": "{{count}} tratamento registado",
+    "count_other": "{{count}} tratamentos registados",
+    "create": "Criar Tratamento",
+    "saving": "A guardar...",
+    "saveChanges": "Guardar alterações",
+    "createHint": "Registar um novo tratamento",
+    "editHint": "A editar tratamento",
+    "deleteConfirm": "Eliminar este tratamento?",
+    "appointmentFallback": "Consulta",
+    "createAppointment": "Criar nova consulta",
     "form": {
       "appointment": "Consulta",
       "selectAppointment": "Selecionar consulta",
       "diagnosis": "Diagnóstico",
       "diagnosisPlaceholder": "Resultado do diagnóstico",
       "prescription": "Prescrição / Medicação",
-      "prescriptionPlaceholder": "Medicação prescrita"
+      "prescriptionPlaceholder": "Medicação prescrita",
+      "appointmentRequired": "Escolha a consulta do tratamento."
+    },
+    "voice": {
+      "start": "Ditar",
+      "stop": "Parar ditado",
+      "recording": "A ouvir",
+      "listening": "A transcrever o que diz...",
+      "unsupported": "A transcrição por voz não é suportada neste navegador.",
+      "error": "Não foi possível transcrever o áudio. Verifique a permissão do microfone."
+    },
+    "newAppointment": {
+      "title": "Nova Consulta",
+      "hint": "Crie uma consulta e associe-a a este tratamento.",
+      "create": "Criar e selecionar"
     },
     "table": {
       "date": "Data",
@@ -196,31 +364,103 @@
       "diagnosis": "Diagnóstico",
       "prescription": "Prescrição",
       "actions": "Ações"
-    }
+    },
+    "error": "Não foi possível guardar o tratamento."
   },
   "invoices": {
-    "title": "Faturas",
-    "new": "Nova Fatura",
-    "noResults": "Nenhuma fatura",
+    "title": "Facturas",
+    "new": "Nova factura",
+    "editTitle": "Editar rascunho",
+    "noResults": "Nenhuma factura",
+    "count_one": "{{count}} documento",
+    "count_other": "{{count}} documentos",
+    "createHint": "Prepare um rascunho e emita-o quando estiver pronto. A emissão comunica o documento à AGT.",
+    "issue": "Emitir factura",
+    "saveDraft": "Guardar rascunho",
+    "saveChanges": "Guardar alterações",
+    "savingDraft": "A guardar...",
+    "error": "Não foi possível actualizar a factura.",
+    "fiscalLoadError": "Não foi possível carregar a configuração fiscal da clínica.",
+    "draftSaved": "Rascunho guardado.",
+    "draftUpdated": "Rascunho actualizado.",
     "pendingAlert": {
       "label": "Total pendente de cobrança",
-      "hint": "{{amount}} Kz em {{count}} factura não paga",
-      "count_singular": "factura",
-      "count_plural": "facturas"
+      "hint_one": "{{amount}} em {{count}} factura por pagar",
+      "hint_other": "{{amount}} em {{count}} facturas por pagar"
     },
     "filter": {
-      "all": "Todas",
-      "draft": "Rascunho",
+      "all": "Todos os estados",
+      "draft": "Rascunhos",
+      "sent": "Por pagar",
       "paid": "Pagas",
-      "cancelled": "Canceladas"
+      "cancelled": "Anuladas",
+      "allDocumentTypes": "Todos os documentos",
+      "allAgtStatuses": "Todos os estados AGT",
+      "documentType": "Tipo de documento",
+      "agtStatus": "Estado AGT"
     },
     "form": {
       "owner": "Dono",
-      "selectOwner": "Selecionar dono",
-      "amount": "Valor (Kz)",
-      "amountPlaceholder": "2500",
+      "selectOwner": "Seleccionar dono",
+      "appointment": "Consulta",
+      "noAppointment": "Sem consulta associada",
+      "paymentMethod": "Meio de pagamento",
+      "documentType": "Tipo de documento",
+      "consumerFinalHint": "Dono sem NIF: o documento será emitido para «Consumidor final». Pode adicionar o NIF agora.",
+      "items": "Produtos e serviços",
+      "itemsHint": "Preços sem IVA. O IVA é calculado por linha.",
+      "addItem": "Adicionar linha",
+      "kind": "Tipo",
       "description": "Descrição",
-      "descriptionPlaceholder": "Descrição da factura"
+      "quantity": "Quantidade",
+      "unitPrice": "Preço unitário",
+      "tax": "IVA",
+      "exemption": "Motivo de isenção",
+      "selectExemption": "Seleccionar código",
+      "exemptionRequired": "Escolha o motivo de isenção de todas as linhas isentas.",
+      "regimeNote": "Regime de IVA {{regime}}: todas as linhas são isentas ({{code}} — {{mention}}).",
+      "lineTotal": "Total da linha",
+      "ownerRequired": "Escolha o dono a facturar.",
+      "saveNif": "Guardar NIF",
+      "nifSaved": "NIF do dono actualizado.",
+      "removeItem": "Remover linha"
+    },
+    "taxCode": {
+      "NOR": "Taxa normal 14%",
+      "INT": "Taxa intermédia 7%",
+      "RED": "Taxa reduzida 5%",
+      "ISE": "Isento"
+    },
+    "regime": {
+      "GERAL": "Geral",
+      "SIMPLIFICADO": "Simplificado",
+      "EXCLUSAO": "Exclusão"
+    },
+    "documentType": {
+      "FT": "Factura (FT) — pagamento posterior",
+      "FR": "Factura-recibo (FR) — pagamento imediato"
+    },
+    "documentTypeShort": {
+      "FT": "Factura",
+      "FR": "Factura-recibo",
+      "NC": "Nota de crédito",
+      "RC": "Recibo"
+    },
+    "lineKind": {
+      "SERVICE": "Serviço",
+      "PRODUCT": "Produto"
+    },
+    "paymentMethod": {
+      "cash": "Numerário",
+      "bank-transfer": "Transferência bancária",
+      "tpa": "TPA",
+      "other": "Outro"
+    },
+    "summary": {
+      "subtotal": "Total sem IVA",
+      "tax": "IVA",
+      "total": "Total",
+      "previewHint": "Pré-visualização local. Depois de guardar prevalecem os valores calculados pelo servidor."
     },
     "table": {
       "number": "Nº",
@@ -229,16 +469,409 @@
       "status": "Estado",
       "description": "Descrição",
       "date": "Data",
-      "actions": "Ações"
+      "actions": "Acções"
     },
     "status": {
       "draft": "Rascunho",
+      "sent": "Por pagar",
       "paid": "Paga",
-      "cancelled": "Cancelada"
+      "cancelled": "Anulada",
+      "discarded": "Descartado",
+      "issued": "Emitida"
+    },
+    "agtStatus": {
+      "draft": "Não comunicado",
+      "pending": "AGT pendente",
+      "submitted": "AGT submetido",
+      "valid": "AGT válido",
+      "invalid": "AGT inválido"
+    },
+    "agtErrors": "Erros devolvidos pela AGT",
+    "reference": "Ref.: {{number}}",
+    "correctionOf": "Corrige {{number}}",
+    "actions": {
+      "edit": "Editar",
+      "issue": "Emitir",
+      "discard": "Descartar",
+      "receipt": "Recibo",
+      "creditNote": "Nota de crédito",
+      "cancel": "Anular",
+      "correct": "Corrigir",
+      "print": "Imprimir",
+      "refreshAgt": "Actualizar estado AGT"
+    },
+    "issueDialog": {
+      "title": "Emitir {{type}}?",
+      "description": "Depois de emitido, o documento recebe número definitivo, é comunicado à AGT e deixa de poder ser editado ou eliminado.",
+      "customer": "Cliente",
+      "consumerFinal": "Consumidor final",
+      "confirm": "Emitir documento"
+    },
+    "discardDialog": {
+      "title": "Descartar este rascunho?",
+      "reason": "Motivo"
+    },
+    "receiptDialog": {
+      "title": "Emitir recibo",
+      "description": "O recibo liquida o valor total da factura {{number}}.",
+      "confirm": "Emitir recibo"
+    },
+    "creditNoteDialog": {
+      "title": "Nota de crédito",
+      "description": "Indique as quantidades a creditar da factura {{number}}.",
+      "quantity": "Quantidade a creditar",
+      "available": "Facturado: {{quantity}}",
+      "reason": "Motivo",
+      "total": "Total a creditar",
+      "confirm": "Emitir nota de crédito",
+      "noLines": "Indique pelo menos uma quantidade a creditar."
+    },
+    "cancelDialog": {
+      "title": "Anular {{number}}?",
+      "description": "A anulação é comunicada à AGT e não pode ser revertida.",
+      "reasonCode": "Motivo da anulação",
+      "reason": "Descrição",
+      "confirm": "Anular documento"
+    },
+    "cancelReason": {
+      "I": "Identificação incorrecta do adquirente",
+      "N": "Documento não enviado ao adquirente"
+    },
+    "toast": {
+      "issued": "Documento {{number}} emitido.",
+      "receiptIssued": "Recibo {{number}} emitido.",
+      "creditNoteIssued": "Nota de crédito {{number}} emitida.",
+      "cancelled": "Documento anulado.",
+      "corrected": "Rascunho de correcção criado.",
+      "discarded": "Rascunho descartado.",
+      "agtRefreshed": "Estado na AGT: {{status}}."
+    },
+    "search": "Pesquisar por número, cliente ou dono"
+  },
+  "clinical": {
+    "timeline": {
+      "title": "Linha clínica",
+      "empty": "Ainda não existem registos clínicos",
+      "appointment": "Consulta",
+      "treatment": "Tratamento",
+      "vet": "Veterinário: {{name}}"
+    },
+    "form": {
+      "vet": "Veterinário responsável",
+      "selectVet": "Selecionar veterinário",
+      "appointment": "Consulta associada",
+      "noAppointment": "Sem consulta associada",
+      "notes": "Notas"
+    },
+    "vaccinations": {
+      "title": "Vacinas",
+      "item": "Vacina",
+      "new": "Nova vacina",
+      "empty": "Nenhuma vacina registada",
+      "form": {
+        "name": "Nome da vacina",
+        "dose": "Dose",
+        "date": "Data de administração",
+        "lot": "Lote",
+        "expiry": "Validade",
+        "nextDose": "Próxima dose"
+      }
+    },
+    "medications": {
+      "title": "Medicamentos",
+      "item": "Medicamento",
+      "new": "Novo medicamento",
+      "empty": "Nenhum medicamento registado",
+      "form": {
+        "name": "Nome do medicamento",
+        "dosage": "Dosagem",
+        "frequency": "Frequência",
+        "route": "Via de administração",
+        "start": "Data de início",
+        "end": "Data de fim",
+        "instructions": "Instruções"
+      }
+    },
+    "status": {
+      "administered": "Administrada",
+      "active": "Ativo",
+      "completed": "Concluído",
+      "cancelled": "Cancelado",
+      "voided": "Anulado"
     },
     "actions": {
-      "markPaid": "Paga"
+      "void": "Anular",
+      "voidPrompt": "Motivo da anulação",
+      "complete": "Concluir",
+      "cancel": "Cancelar",
+      "voidTitle": "Anular {{name}}?"
+    },
+    "errors": {
+      "save": "Não foi possível guardar o registo clínico.",
+      "void": "Não foi possível anular o registo clínico."
     }
+  },
+  "waitingRoom": {
+    "eyebrow": "Operação clínica",
+    "title": "Sala de espera",
+    "subtitle": "Acompanhe chegadas, chamadas e atendimentos da clínica.",
+    "all": "Todas",
+    "newWalkIn": "Nova entrada",
+    "queueTitle": "Entradas de hoje",
+    "queueHint": "Filtre por serviço ou pesquise pelo animal e dono.",
+    "search": "Pesquisar animal ou dono...",
+    "empty": "Nenhuma entrada na sala de espera",
+    "defaultService": "Consulta",
+    "defaultReason": "Atendimento clínico",
+    "scheduledTitle": "Consultas agendadas",
+    "scheduledHint": "Registe a chegada quando o cliente entrar na clínica.",
+    "scheduledEmpty": "Não existem consultas agendadas fora da fila.",
+    "unknownPet": "Animal não identificado",
+    "walkInTitle": "Nova entrada sem marcação",
+    "walkInHint": "Crie uma consulta e coloque o animal na fila numa só operação.",
+    "create": "Adicionar à fila",
+    "status": {
+      "waiting": "A aguardar",
+      "called": "Chamado",
+      "in-progress": "Em atendimento",
+      "completed": "Concluído",
+      "cancelled": "Cancelado",
+      "no-show": "Faltou"
+    },
+    "actions": {
+      "checkIn": "Registar chegada",
+      "call": "Chamar",
+      "start": "Iniciar",
+      "complete": "Concluir",
+      "noShow": "Faltou",
+      "cancel": "Cancelar",
+      "cancelPrompt": "Motivo do cancelamento",
+      "noShowPrompt": "Motivo da falta",
+      "openClinical": "Abrir atendimento",
+      "cancelTitle": "Cancelar a entrada de {{name}}?",
+      "noShowTitle": "Registar falta de {{name}}?"
+    },
+    "form": {
+      "pet": "Animal",
+      "selectPet": "Selecionar animal",
+      "vet": "Veterinário",
+      "selectVet": "Selecionar veterinário",
+      "service": "Serviço",
+      "selectService": "Selecionar serviço",
+      "reason": "Motivo",
+      "reasonPlaceholder": "Ex.: tosse, dor, vacinação",
+      "room": "Sala",
+      "roomPlaceholder": "Ex.: Consultório 1",
+      "message": "Mensagem",
+      "messagePlaceholder": "Nota para a equipa"
+    },
+    "errors": {
+      "load": "Não foi possível carregar a sala de espera.",
+      "save": "Não foi possível adicionar a entrada.",
+      "transition": "Não foi possível atualizar o estado da entrada."
+    },
+    "date": "Data da fila",
+    "checkedIn": "{{name}} entrou na fila."
+  },
+  "clinicalAppointment": {
+    "responsible": "Veterinário responsável",
+    "save": "Guardar atendimento",
+    "start": "Iniciar atendimento",
+    "complete": "Concluir consulta",
+    "saved": "Atendimento guardado.",
+    "started": "Atendimento iniciado.",
+    "completed": "Consulta concluída.",
+    "examTitle": "Reconhecimento físico",
+    "examHint": "Registe apenas os achados relevantes; os restantes ficam como não avaliados.",
+    "abnormal": "achados anormais",
+    "finding": {
+      "notEvaluated": "Não avaliado",
+      "normal": "Normal",
+      "abnormal": "Anormal",
+      "note": "Observação específica"
+    },
+    "historyTitle": "Anamnese e diagnóstico",
+    "anamnesis": "Anamnese",
+    "consultationType": "Tipo de consulta",
+    "referringVet": "Veterinário referenciador",
+    "noReferringVet": "Sem referenciador",
+    "types": {
+      "normal": "Normal",
+      "urgent": "Urgente",
+      "return": "Retorno"
+    },
+    "diagnosis": "Diagnóstico",
+    "notes": "Notas clínicas",
+    "prescriptionTitle": "Prescrição estruturada",
+    "prescriptionHint": "Associe medicamentos à consulta e mantenha o texto livre abaixo.",
+    "addMedication": "Adicionar medicamento",
+    "noMedications": "Ainda não existem medicamentos nesta prescrição.",
+    "newMedication": "Novo medicamento",
+    "medication": {
+      "name": "Medicamento",
+      "dosage": "Dosagem",
+      "frequency": "Frequência",
+      "route": "Via",
+      "start": "Início",
+      "end": "Fim",
+      "instructions": "Instruções"
+    },
+    "freePrescription": "Orientações e prescrição livre",
+    "freePrescriptionPlaceholder": "Indicações adicionais para o dono...",
+    "petSummary": "Resumo do animal",
+    "openPet": "Abrir ficha completa",
+    "openEncounter": "Abrir atendimento",
+    "errors": {
+      "load": "Não foi possível carregar o atendimento clínico.",
+      "start": "Não foi possível iniciar o atendimento.",
+      "save": "Não foi possível guardar o atendimento.",
+      "complete": "Não foi possível concluir a consulta.",
+      "notFound": "Consulta ou animal não encontrado."
+    },
+    "correction": {
+      "label": "Motivo da correção",
+      "hint": "Este atendimento está concluído. Cada alteração fica registada na auditoria com o motivo indicado.",
+      "required": "Indique o motivo da correção antes de guardar."
+    },
+    "archivedSubject": "O animal ou o dono desta consulta está arquivado. O registo clínico fica só de leitura e a consulta apenas pode ser cancelada.",
+    "print": {
+      "button": "Imprimir receita",
+      "savedOnly": "Imprime os dados já guardados. Guarde a consulta antes de imprimir."
+    }
+  },
+  "settings": {
+    "title": "Configurações",
+    "subtitle": "Preferências funcionais da clínica",
+    "clinic": "Clínica",
+    "clinicValue": "Clínica associada ao utilizador #{{id}}",
+    "currency": "Moeda",
+    "currencyValue": "AOA — Kwanza angolano",
+    "timezone": "Fuso horário",
+    "timezoneValue": "Africa/Luanda",
+    "billingNif": "NIF da clínica (emitente)",
+    "billingNifPlaceholder": "NIF da entidade emitente",
+    "billingNifHint": "Obrigatório para emitir documentos fiscais. Deve ser o NIF registado na AGT.",
+    "catalog": {
+      "servicesTitle": "Tipos de serviço",
+      "servicesHint": "Categorias usadas na agenda e sala de espera.",
+      "newService": "Novo serviço",
+      "servicePlaceholder": "Ex.: Internamento",
+      "examTitle": "Catálogo de exame físico",
+      "examHint": "Sistemas e achados usados pelos veterinários.",
+      "newSystem": "Novo sistema",
+      "systemPlaceholder": "Ex.: Avaliação neurológica",
+      "renamePrompt": "Nome do serviço",
+      "findingPrompt": "Nome do achado",
+      "saved": "Catálogo atualizado.",
+      "renameTitle": "Renomear serviço",
+      "findingTitle": "Novo achado clínico",
+      "renameNamed": "Renomear {{name}}",
+      "activateNamed": "Ativar {{name}}",
+      "deactivateNamed": "Desativar {{name}}",
+      "addFindingTo": "Adicionar achado a {{name}}"
+    },
+    "loadError": "Parte das definições não foi carregada.",
+    "saveError": "Não foi possível guardar a alteração.",
+    "billingSaved": "Dados de facturação guardados.",
+    "logo": {
+      "title": "Logótipo da clínica",
+      "hint": "Aparece no cabeçalho das receitas e facturas impressas. PNG, JPEG ou WebP.",
+      "choose": "Escolher imagem",
+      "remove": "Remover",
+      "saved": "Logótipo guardado.",
+      "removed": "Logótipo removido.",
+      "invalid": "Escolha uma imagem PNG, JPEG ou WebP.",
+      "preview": "Pré-visualização do logótipo"
+    },
+    "fiscal": {
+      "title": "Facturação electrónica AGT",
+      "hint": "Emissão directa de facturas electrónicas à Administração Geral Tributária.",
+      "loadError": "Não foi possível carregar as definições fiscais.",
+      "enabled": "Facturação electrónica activa",
+      "username": "Utilizador AGT",
+      "password": "Senha AGT",
+      "passwordSet": "Definida — deixe em branco para manter",
+      "passwordUnset": "Não definida",
+      "regime": "Regime de IVA",
+      "eac": "CAE",
+      "eacHint": "5 dígitos (75000 — actividades veterinárias).",
+      "eacInvalid": "O CAE deve ter 5 dígitos.",
+      "establishment": "N.º do estabelecimento",
+      "saved": "Definições fiscais guardadas.",
+      "mode": "Ambiente AGT",
+      "validationNumber": "N.º de validação do software",
+      "notDefined": "Não definido",
+      "keys": {
+        "title": "Chaves de assinatura",
+        "none": "Ainda não foram geradas chaves de assinatura.",
+        "generate": "Gerar chaves",
+        "rotate": "Gerar novas chaves",
+        "rotateTitle": "Substituir as chaves de assinatura?",
+        "rotateDescription": "A chave actual deixa de assinar documentos. Terá de registar a nova chave pública no Portal do Contribuinte antes de voltar a emitir.",
+        "generated": "Chaves geradas.",
+        "publicKey": "Chave pública",
+        "copy": "Copiar chave",
+        "copied": "Chave pública copiada.",
+        "copyError": "Não foi possível copiar. Seleccione e copie o texto manualmente.",
+        "instructions": "Registe esta chave pública no Portal do Contribuinte da AGT, na área de facturação electrónica, para que as assinaturas dos documentos sejam validadas.",
+        "generatedAt": "Gerada em {{date}}"
+      },
+      "series": {
+        "title": "Séries de facturação",
+        "empty": "Sem séries registadas.",
+        "sync": "Sincronizar séries",
+        "synced": "Séries sincronizadas.",
+        "request": "Pedir série",
+        "requestTitle": "Pedir nova série à AGT",
+        "documentType": "Tipo de documento",
+        "year": "Ano",
+        "requested": "Série {{code}} criada.",
+        "contingency": "Contingência",
+        "table": {
+          "type": "Tipo",
+          "code": "Série",
+          "year": "Ano",
+          "range": "Intervalo",
+          "next": "Próximo n.º",
+          "status": "Estado"
+        },
+        "status": {
+          "A": "Aberta",
+          "U": "Em uso",
+          "F": "Fechada"
+        }
+      }
+    }
+  },
+  "users": {
+    "title": "Utilizadores",
+    "subtitle": "Equipa com acesso à clínica",
+    "restricted": "Apenas administradores podem gerir utilizadores.",
+    "empty": "Nenhum utilizador encontrado",
+    "create": "Adicionar utilizador",
+    "createTitle": "Nova conta da equipa",
+    "createHint": "Defina uma palavra-passe temporária. A alteração será obrigatória no primeiro acesso.",
+    "name": "Nome",
+    "email": "Email",
+    "role": "Perfil",
+    "temporaryPassword": "Palavra-passe temporária",
+    "passwordPending": "Alteração de palavra-passe pendente",
+    "created": "Utilizador criado com sucesso.",
+    "createError": "Não foi possível criar o utilizador.",
+    "loadError": "Não foi possível carregar a equipa.",
+    "updateError": "Não foi possível atualizar o utilizador.",
+    "roleChanged": "{{name}} é agora {{role}}.",
+    "activated": "{{name}} foi reativado.",
+    "deactivated": "{{name}} foi desativado e as sessões terminadas.",
+    "confirmRoleTitle": "Alterar a função de {{name}}?",
+    "confirmRoleDescription": "A nova função será {{role}}. As permissões mudam no próximo pedido.",
+    "confirmActivateTitle": "Reativar {{name}}?",
+    "confirmDeactivateTitle": "Desativar {{name}}?",
+    "confirmDeactivateDescription": "A pessoa deixa de conseguir entrar e todas as sessões abertas terminam. O histórico mantém-se.",
+    "activate": "Reativar",
+    "deactivate": "Desativar",
+    "inactive": "Inativo",
+    "roleFor": "Função de {{name}}"
   },
   "common": {
     "save": "Guardar",
@@ -254,7 +887,25 @@
     "back": "Voltar",
     "to": "a",
     "min": "min",
-    "kg": "kg"
+    "kg": "kg",
+    "openMenu": "Abrir menu",
+    "closeMenu": "Fechar menu",
+    "useLightTheme": "Usar tema claro",
+    "useDarkTheme": "Usar tema escuro",
+    "saving": "A guardar...",
+    "add": "Adicionar",
+    "archived": "Arquivado",
+    "archive": "Arquivar",
+    "close": "Fechar",
+    "noResults": "Sem resultados",
+    "openOptions": "Abrir opções",
+    "minutesShort": "{{count}} min",
+    "retry": "Tentar novamente"
+  },
+  "roles": {
+    "admin": "Administrador",
+    "vet": "Veterinário",
+    "receptionist": "Rececionista"
   },
   "form": {
     "required": "*",
@@ -271,10 +922,126 @@
   },
   "status": {
     "scheduled": "Agendada",
+    "called": "Chamado",
+    "in-progress": "Em atendimento",
     "completed": "Concluída",
     "cancelled": "Cancelada",
     "draft": "Rascunho",
     "paid": "Paga",
-    "no-show": "Faltou"
+    "no-show": "Faltou",
+    "administered": "Administrada",
+    "active": "Ativo",
+    "voided": "Anulado"
+  },
+  "pagination": {
+    "range": "{{from}}–{{to}} de {{total}}",
+    "previous": "Página anterior",
+    "next": "Página seguinte"
+  },
+  "notFound": {
+    "title": "Página não encontrada",
+    "description": "O endereço não existe ou foi movido.",
+    "back": "Voltar ao painel"
+  },
+  "prescription": {
+    "title": "Receita Médica",
+    "number": "Nº {{number}}",
+    "patient": "Paciente",
+    "owner": "Tutor",
+    "name": "Nome",
+    "species": "Espécie",
+    "weight": "Peso",
+    "kg": "{{value}} kg",
+    "birth": "Nascimento",
+    "phone": "Telefone",
+    "phoneShort": "Tel. {{phone}}",
+    "nif": "NIF {{nif}}",
+    "vet": "Consulta",
+    "type": "Tipo",
+    "diagnosis": "Diagnóstico",
+    "medications": "Prescrição",
+    "medication": "Medicamento",
+    "dosage": "Dose",
+    "frequency": "Frequência",
+    "route": "Via",
+    "duration": "Duração",
+    "days_one": "{{count}} dia",
+    "days_other": "{{count}} dias",
+    "generalInstructions": "Instruções gerais",
+    "vetRole": "Médico Veterinário",
+    "signature": "Assinatura",
+    "stamp": "Carimbo",
+    "issuedAt": "Emitido em {{date}}",
+    "brand": "PATAS · Gestão Veterinária",
+    "print": "Imprimir",
+    "formatLabel": "Formato de impressão",
+    "formats": {
+      "a4Color": "A4 a cores",
+      "a4Bw": "A4 preto e branco",
+      "thermal": "Térmica 80 mm"
+    },
+    "loadError": "Não foi possível carregar a receita."
+  },
+  "invoicePrint": {
+    "loadError": "Não foi possível carregar o documento.",
+    "issuer": "Emitente",
+    "customer": "Adquirente",
+    "nif": "NIF: {{nif}}",
+    "phone": "Telefone: {{phone}}",
+    "addressLine": "Morada: {{address}}",
+    "consumerFinal": "Consumidor final",
+    "clinicTagline": "Clínica veterinária",
+    "originalChip": "Original",
+    "draftChip": "Rascunho",
+    "cancelled": "ANULADO",
+    "original": "Original",
+    "titleNumber": "{{type}} N.º",
+    "draft": "RASCUNHO — sem validade fiscal",
+    "issueDate": "Data de emissão",
+    "dueDate": "Vencimento",
+    "paymentMethod": "Pagamento",
+    "reference": "Documento de origem",
+    "correctionOfLabel": "Rectifica",
+    "customerNif": "NIF adquirente",
+    "appointment": "Consulta",
+    "notes": "Observações:",
+    "reasonLine": "Motivo: {{reason}}",
+    "cancelReasonLine": "Motivo da anulação: {{reason}}",
+    "code": "Código",
+    "description": "Descrição",
+    "unitPrice": "Preço unit.",
+    "unit": "Un.",
+    "quantity": "Qtd.",
+    "vat": "IVA",
+    "total": "Total",
+    "totalKz": "Total (Kz)",
+    "exempt": "Isento",
+    "exemptions": "Motivos de isenção",
+    "vatAt": "IVA {{rate}}",
+    "states": "Estados",
+    "stateDocument": "Documento: {{state}}",
+    "statePayment": "Pagamento: {{state}}",
+    "stateAgt": "{{state}}",
+    "stateIssued": "Emitido",
+    "stateDraft": "Rascunho",
+    "stateCancelled": "Anulado",
+    "stateLine": "Estado: {{states}}",
+    "taxRate": "Taxa",
+    "taxBase": "Incidência",
+    "taxAmount": "IVA",
+    "summary": "Sumário",
+    "netTotal": "Base tributável",
+    "taxTotal": "IVA",
+    "grossTotal": "Total",
+    "qrLabel": "Código QR para consultar o documento no portal da AGT",
+    "qrCaption": "Consultar na AGT",
+    "software": "Processado por programa validado n.º {{number}}",
+    "softwarePending": "Processado por programa em processo de validação",
+    "footerNote": "Documento emitido electronicamente pelo PATAS · Gestão Veterinária.",
+    "thanks": "Obrigado pela preferência",
+    "settledDocument": "Documento liquidado",
+    "documentDate": "Data",
+    "documentValue": "Valor do documento",
+    "settledValue": "Valor liquidado"
   }
 }
