@@ -1,3 +1,5 @@
+import base64
+import json
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -12,12 +14,22 @@ from src.services.agt.client import (
     MockAgtClient,
 )
 from src.services.agt.tax import (
+    CreditedAmounts,
     TaxConfigurationError,
+    compute_credit_line,
     compute_line,
     compute_totals,
-    money,
     resolve_line_tax,
 )
+
+
+@pytest.fixture
+def fiscal_series(fiscal_series, db_session, clinic):
+    from conftest import make_series
+
+    if "RG" not in fiscal_series:
+        fiscal_series["RG"] = make_series(db_session, clinic.id, "RG")
+    return fiscal_series
 
 
 @pytest.mark.parametrize(
@@ -65,14 +77,194 @@ def test_totals_are_coherent_with_lines_e21_to_e24():
         compute_line(Decimal(3), Decimal("17.33"), Decimal(7), Decimal("1.00")),
         compute_line(Decimal(1), Decimal("1000"), Decimal(0)),
     ]
-    quantities = [Decimal("2.5"), Decimal(3), Decimal(1)]
-    for quantity, line in zip(quantities, lines, strict=True):
-        assert line.subtotal == money(quantity * line.unit_price_base)
+    assert [line.subtotal for line in lines] == [Decimal("499.97"), Decimal("50.99"), Decimal("1000.00")]
+    assert [line.unit_price_base for line in lines] == [Decimal("199.99"), Decimal("17.00"), Decimal("1000.00")]
+    for line in lines:
         assert line.total == line.subtotal + line.tax_amount
     totals = compute_totals(lines)
     assert totals.net_total == sum(line.subtotal for line in lines)
     assert totals.tax_payable == sum(line.tax_amount for line in lines)
     assert totals.gross_total == totals.net_total + totals.tax_payable
+
+
+def test_credit_amount_is_truncated_and_tax_rounded_up():
+    line = compute_line(Decimal("0.333"), Decimal("99.99"), Decimal(14))
+    assert line.subtotal == Decimal("33.29")
+    assert line.tax_amount == Decimal("4.67")
+    assert line.unit_price_base == Decimal("99.99")
+    discounted = compute_line(Decimal(3), Decimal(100), Decimal(14), Decimal("1.00"))
+    assert discounted.subtotal == Decimal("299.00")
+    assert discounted.unit_price_base == Decimal("99.67")
+    with pytest.raises(TaxConfigurationError, match="desconto"):
+        compute_line(Decimal(1), Decimal(10), Decimal(14), Decimal("10.01"))
+
+
+@pytest.mark.parametrize("rate", [Decimal(0), Decimal(5), Decimal(7), Decimal(14)])
+@pytest.mark.parametrize(
+    ("quantity", "price", "settlement", "parts"),
+    [
+        ("3", "100.00", "1.00", ["1", "1", "1"]),
+        ("3", "33.33", "0", ["2", "1"]),
+        ("1.5", "0.99", "0", ["0.5", "0.5", "0.5"]),
+        ("7", "14.29", "3.33", ["1"] * 7),
+        ("2.999", "199.99", "17.01", ["0.333", "1.111", "0.555", "1"]),
+        ("10", "0.01", "0.05", ["1"] * 10),
+        ("0.999", "0.01", "0", ["0.333", "0.333", "0.333"]),
+    ],
+)
+def test_partial_credits_close_exactly_and_respect_e21(quantity, price, settlement, parts, rate):
+    quantity, price, settlement = Decimal(quantity), Decimal(price), Decimal(settlement)
+    source = compute_line(quantity, price, rate, settlement)
+    done = CreditedAmounts()
+    for part in map(Decimal, parts):
+        note = compute_credit_line(
+            quantity=part, source_quantity=quantity, unit_price=price, tax_rate=rate,
+            source_settlement=settlement, source_subtotal=source.subtotal, source_tax=source.tax_amount, credited=done,
+        )
+        assert note.subtotal >= 0 and note.tax_amount >= 0 and note.settlement_amount >= 0
+        assert abs(part * price - note.settlement_amount - note.subtotal) <= Decimal("0.01")
+        done = CreditedAmounts(
+            done.quantity + part, done.subtotal + note.subtotal, done.tax_amount + note.tax_amount
+        )
+        assert done.subtotal <= source.subtotal and done.tax_amount <= source.tax_amount
+    assert (done.quantity, done.subtotal, done.tax_amount) == (quantity, source.subtotal, source.tax_amount)
+
+
+def test_single_partial_credit_rounds_up():
+    source = compute_line(Decimal(3), Decimal(100), Decimal(14), Decimal("1.00"))
+    note = compute_credit_line(
+        quantity=Decimal(1), source_quantity=Decimal(3), unit_price=Decimal(100), tax_rate=Decimal(14),
+        source_settlement=Decimal("1.00"), source_subtotal=source.subtotal, source_tax=source.tax_amount,
+        credited=CreditedAmounts(),
+    )
+    assert note.subtotal == Decimal("99.67")
+    assert note.tax_amount == Decimal("13.96")
+
+
+def _valid_document(document_type="FT"):
+    side = "debitAmount" if document_type == "NC" else "creditAmount"
+    line = {
+        "lineNumber": 1, "operationType": "SG", "productCode": "SERVICO", "productDescription": "Consulta",
+        "quantity": 2, "unitOfMeasure": "UN", "unitPriceBase": 50.5, "unitPrice": 50, side: 100,
+        "taxes": [{
+            "taxType": "IVA", "taxCountryRegion": "AO", "taxCode": "NOR", "taxPercentage": 14, "taxContribution": 14,
+        }],
+        "settlementAmount": 1,
+    }
+    if document_type == "NC":
+        line["referenceInfo"] = {"reference": "FT FT27/1", "reason": "Devolução"}
+    return {
+        "documentType": document_type, "companyName": "Cliente", "customerTaxID": "5000000000",
+        "customerCountry": "AO", "eacCode": "75000", "lines": [line],
+        "documentTotals": {"taxPayable": 14, "netTotal": 100, "grossTotal": 114},
+    }
+
+
+def _swap(line, old, new):
+    line[new] = line.pop(old)
+
+
+@pytest.mark.parametrize(
+    ("document_type", "change", "expected"),
+    [
+        ("NC", lambda d: _swap(d["lines"][0], "debitAmount", "creditAmount"), "E16"),
+        ("FT", lambda d: _swap(d["lines"][0], "creditAmount", "debitAmount"), "E17"),
+        ("FT", lambda d: d["lines"][0].update(creditAmount=100.02), "E21"),
+        ("FT", lambda d: d["documentTotals"].update(taxPayable=13, grossTotal=113), "E22"),
+        ("FT", lambda d: d["documentTotals"].update(netTotal=99, grossTotal=113), "E23"),
+        ("FT", lambda d: d["documentTotals"].update(grossTotal=115), "E24"),
+        ("NC", lambda d: d["lines"][0].pop("referenceInfo"), "documento de referência"),
+        ("FT", lambda d: d["lines"][0].update(debitAmount=1), "exactamente um"),
+        ("FT", lambda d: d["lines"][0].update(creditAmount=99.999), "2 casas"),
+        ("FT", lambda d: d["lines"][0]["taxes"][0].update(taxContribution=14.001), "2 casas"),
+        ("FT", lambda d: d["documentTotals"].update(taxPayable=14.001), "2 casas"),
+        ("FT", lambda d: d["lines"][0]["taxes"][0].update(taxCode="ISE"), "isenção"),
+        ("FT", lambda d: d["lines"][0]["taxes"][0].update(taxCode="ISE", taxExemptionCode="M1"), "isenção"),
+        ("FT", lambda d: d["lines"][0].update(productDescription="x" * 201), "descrição"),
+        ("FT", lambda d: d.update(eacCode="7500"), "CAE"),
+    ],
+)
+def test_local_validation_refuses_what_agt_would_reject(document_type, change, expected):
+    from src.services.agt.payload import AgtValidationError, validate_document
+
+    document = _valid_document(document_type)
+    validate_document(document)
+    change(document)
+    with pytest.raises(AgtValidationError, match=expected):
+        validate_document(document)
+
+
+def test_signature_variants_follow_configuration(monkeypatch, issuer_keypair):
+    from src.core.config import settings
+    from src.services.agt import payload
+    from src.services.agt.keys import load_private_key
+    from src.services.agt.signing import read_jws_claims, sign_jws, verify_jws
+
+    key = load_private_key(issuer_keypair[0])
+
+    def header(token):
+        part = token.split(".")[0]
+        return base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)).decode()
+
+    def series():
+        return payload.build_solicitar_serie(
+            "5000000000", series_year=2027, document_type="RG", establishment_number="1",
+            contingency=False, issuer_key=key,
+        )
+
+    request = series()
+    assert header(request["jwsSignature"]) == '{"alg":"RS256","typ":"JWT"}'
+    assert request["seriesYear"] == 2027
+    assert list(verify_jws(request["jwsSignature"], issuer_keypair[1]).items()) == [
+        ("taxRegistrationNumber", "5000000000"), ("establishmentNumber", "1"),
+        ("seriesYear", 2027), ("documentType", "RG"),
+    ]
+    software = request["softwareInfo"]
+    assert read_jws_claims(software["jwsSoftwareSignature"]) == software["softwareInfoDetail"]
+
+    listed = payload.build_listar_series("5000000000", establishment_number="1", issuer_key=key, series_year=2027)
+    assert listed["seriesYear"] == 2027 and listed["establishmentNumber"] == "1"
+    assert read_jws_claims(listed["jwsSignature"]) == {"taxRegistrationNumber": "5000000000"}
+
+    query = payload.build_consultar_factura("5000000000", "FT FT27/1", key)
+    assert query["invoiceNo"] == "FT FT27/1" and "documentNo" not in query
+    assert read_jws_claims(query["jwsSignature"])["documentNo"] == "FT FT27/1"
+
+    monkeypatch.setattr(settings, "AGT_JWS_HEADER_TYP", "JOSE")
+    monkeypatch.setattr(settings, "AGT_SIGNATURE_VERSION", 2)
+    monkeypatch.setattr(settings, "AGT_SOFTWARE_SIGNATURE_SCOPE", "core")
+    monkeypatch.setattr(settings, "AGT_SERIES_SIGNATURE_INCLUDES_CONTINGENCY", True)
+    monkeypatch.setattr(settings, "AGT_QUERY_DOCUMENT_PARAMETER", "documentNo")
+    assert header(sign_jws([("a", 1)], key)) == '{"typ":"JOSE","alg":"RS256"}'
+    software = payload.software_info()
+    assert software["softwareInfoDetail"]["signatureVersion"] == 2
+    assert list(read_jws_claims(software["jwsSoftwareSignature"])) == [
+        "productId", "productVersion", "softwareValidationNumber",
+    ]
+    assert read_jws_claims(series()["jwsSignature"])["seriesContingencyIndicator"] == "N"
+    assert payload.build_consultar_factura("5000000000", "FT FT27/1", key)["documentNo"] == "FT FT27/1"
+
+    monkeypatch.setattr(settings, "AGT_SERIES_OMIT_SIGNATURE_VERSION", True)
+    assert "signatureVersion" not in series()["softwareInfo"]["softwareInfoDetail"]
+    assert "signatureVersion" in payload.software_info()["softwareInfoDetail"]
+
+
+def test_issued_document_is_sent_as_it_was_signed(
+    client, vet_headers, owner, fiscal_series, db_session, monkeypatch
+):
+    from src.core.config import settings
+    from src.services.agt.payload import build_document
+    from src.services.agt.signing import read_jws_claims
+
+    ft = _load(db_session, _issued_invoice(client, vet_headers, owner)["id"])
+    claims = read_jws_claims(ft.document_signature)
+    assert claims["documentTotals"] == {"taxPayable": 14, "netTotal": 100, "grossTotal": 114}
+    monkeypatch.setattr(settings, "AGT_COMPANY_NAME_SOURCE", "issuer")
+    document = build_document(ft)
+    assert document["companyName"] == claims["companyName"] == owner.name
+    assert document["jwsDocumentSignature"] == ft.document_signature
+    later = _load(db_session, _issued_invoice(client, vet_headers, owner)["id"])
+    assert build_document(later)["companyName"] == "Test Clinic"
 
 
 def test_signature_roundtrip_and_tamper_detection(issuer_keypair):
@@ -104,6 +296,13 @@ def test_config_requires_agt_settings_and_treats_empty_as_none():
         Settings(AGT_MODE="agt")
     with pytest.raises(ValueError):
         Settings(AGT_MODE="other")
+    for version in ("1.0", "1.2", ""):
+        with pytest.raises(ValueError, match="AGT_SCHEMA_VERSION must be 2.0"):
+            Settings(AGT_SCHEMA_VERSION=version)
+    with pytest.raises(ValueError):
+        Settings(AGT_SIGNATURE_VERSION=0)
+    with pytest.raises(ValueError):
+        Settings(AGT_JWS_HEADER_TYP="JWS")
     mock = Settings(
         AGT_MODE="mock",
         AGT_SOFTWARE_PRIVATE_KEY_PATH="",
@@ -139,14 +338,16 @@ def _load(db_session, invoice_id):
 
 
 def test_payload_shapes_per_document_type(client, vet_headers, owner, fiscal_series, fiscal_settings, db_session):
-    from src.services.agt.keys import software_private_key
-    from src.services.agt.keys import public_key_pem
+    from src.services.agt.keys import public_key_pem, software_private_key
     from src.services.agt.payload import build_document, build_registar_factura
     from src.services.agt.signing import verify_jws
 
     ft = _issued_invoice(client, vet_headers, owner, items=[
         {"description": "Consulta", "quantity": 2, "unit_price": "150.50", "settlement_amount": "1.00"},
-        {"description": "Medicamento", "quantity": 1, "unit_price": 80, "tax_code": "ISE", "tax_exemption_code": "M11"},
+        {
+            "description": "Medicamento", "kind": "PRODUCT", "quantity": 1, "unit_price": 80,
+            "tax_code": "ISE", "tax_exemption_code": "M11",
+        },
     ])
     note = client.post(f"/api/v1/invoices/{ft['id']}/credit-note", headers=vet_headers, json={
         "reason": "Devolução", "lines": [{"source_line_id": ft["items"][1]["id"], "quantity": 1}],
@@ -161,60 +362,76 @@ def test_payload_shapes_per_document_type(client, vet_headers, owner, fiscal_ser
     assert ft_doc["customerCountry"] == "AO"
     assert ft_doc["eacCode"] == "75000"
     assert len(ft_doc["documentDate"]) == 10
-    assert len(ft_doc["systemEntryDate"]) == 19
+    stored_ft = _load(db_session, ft["id"])
+    assert ft_doc["systemEntryDate"] == stored_ft.system_entry_date.strftime("%Y-%m-%dT%H:%M:%SZ")
     assert "paymentReceipt" not in ft_doc
     first, second = ft_doc["lines"]
-    assert first["lineNumber"] == "1"
-    assert first["quantity"] == "2"
-    assert first["unitPrice"] == "150.50"
-    assert first["unitPriceBase"] == "150.00"
-    assert first["creditAmount"] == "300.00"
-    assert first["settlementAmount"] == "1.00"
-    assert "debitAmount" not in first
-    assert first["taxes"] == [{
-        "taxType": "IVA", "taxCountryRegion": "AO", "taxCode": "NOR",
-        "taxPercentage": "14.00", "taxContribution": "42.00",
-    }]
+    assert first == {
+        "lineNumber": 1,
+        "operationType": "SG",
+        "productCode": "SERVICO",
+        "productDescription": "Consulta",
+        "quantity": 2,
+        "unitOfMeasure": "UN",
+        "unitPriceBase": 150.5,
+        "unitPrice": 150,
+        "creditAmount": 300,
+        "taxes": [{
+            "taxType": "IVA", "taxCountryRegion": "AO", "taxCode": "NOR", "taxPercentage": 14, "taxContribution": 42,
+        }],
+        "settlementAmount": 1,
+    }
+    assert second["operationType"] == "TB"
     assert second["taxes"][0]["taxExemptionCode"] == "M11"
-    assert ft_doc["documentTotals"] == {"taxPayable": "42.00", "netTotal": "380.00", "grossTotal": "422.00"}
-    assert all(isinstance(value, str) for value in first.values() if not isinstance(value, list))
+    assert ft_doc["documentTotals"] == {"taxPayable": 42, "netTotal": 380, "grossTotal": 422}
+    assert '"unitPriceBase": 150.5,' in json.dumps(ft_doc)
+    assert '"grossTotal": 422}' in json.dumps(ft_doc)
 
     nc_doc = build_document(_load(db_session, note["id"]))
     nc_line = nc_doc["lines"][0]
     assert nc_doc["documentType"] == "NC"
-    assert nc_line["debitAmount"] == "80.00"
+    assert nc_line["debitAmount"] == 80
     assert "creditAmount" not in nc_line
-    assert nc_line["referenceInfo"] == {
-        "reference": ft["document_number"], "referenceItemLineNo": "2", "reason": "Devolução",
-    }
+    assert nc_line["referenceInfo"] == {"reference": ft["document_number"], "reason": "Devolução"}
 
-    rc_doc = build_document(_load(db_session, receipt["id"]))
-    assert rc_doc["documentType"] == "RC"
-    assert "lines" not in rc_doc
-    sources = rc_doc["paymentReceipt"]["sourceDocuments"]
-    assert sources[0]["sourceDocumentID"]["originatingON"] == ft["document_number"]
-    assert sources[0]["creditAmount"] == "380.00"
-    assert sources[1]["sourceDocumentID"]["originatingON"] == note["document_number"]
-    assert sources[1]["debitAmount"] == "80.00"
-    assert rc_doc["documentTotals"] == {"taxPayable": "42.00", "netTotal": "300.00", "grossTotal": "342.00"}
+    rg_doc = build_document(_load(db_session, receipt["id"]))
+    assert rg_doc["documentType"] == "RG"
+    assert "lines" not in rg_doc
+    today = ft_doc["documentDate"]
+    assert rg_doc["paymentReceipt"] == {"sourceDocuments": [
+        {
+            "lineNo": 1,
+            "sourceDocumentID": {"OriginatingON": ft["document_number"], "documentDate": today},
+            "creditAmount": 380,
+        },
+        {
+            "lineNo": 2,
+            "sourceDocumentID": {"OriginatingON": note["document_number"], "documentDate": today},
+            "debitAmount": 80,
+        },
+    ]}
+    assert rg_doc["documentTotals"] == {"taxPayable": 42, "netTotal": 300, "grossTotal": 342}
 
     cancelled = client.post(
         f"/api/v1/invoices/{receipt['id']}/cancel", headers=vet_headers, json={"reason_code": "N", "reason": "Erro"}
     )
     assert cancelled.status_code == 200
-    rc_cancelled = build_document(_load(db_session, receipt["id"]))
-    assert rc_cancelled["documentStatus"] == "A"
-    assert rc_cancelled["documentCancelReason"] == "N"
+    rg_cancelled = build_document(_load(db_session, receipt["id"]))
+    assert rg_cancelled["documentStatus"] == "A"
+    assert rg_cancelled["documentCancelReason"] == "N"
 
     request = build_registar_factura("5000000000", [ft_doc], "00000000-0000-4000-8000-000000000001")
     assert list(request) == [
         "schemaVersion", "submissionUUID", "taxRegistrationNumber", "submissionTimeStamp",
         "softwareInfo", "numberOfEntries", "documents",
     ]
-    assert request["numberOfEntries"] == "1"
+    assert request["schemaVersion"] == "2.0"
+    assert request["numberOfEntries"] == 1
     assert request["submissionTimeStamp"].endswith("Z")
     software = request["softwareInfo"]
-    assert software["softwareInfoDetail"]["productId"] == "PATAS"
+    assert software["softwareInfoDetail"] == {
+        "productId": "PATAS", "productVersion": "1.0.0", "softwareValidationNumber": "MOCK", "signatureVersion": 1,
+    }
     assert verify_jws(software["jwsSoftwareSignature"], public_key_pem(software_private_key())) == software["softwareInfoDetail"]
 
 

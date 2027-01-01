@@ -35,6 +35,8 @@ from src.services.audit import audit
 
 router = APIRouter()
 
+EDITABLE_LINE_TYPES = {InvoiceDocumentType.INVOICE, InvoiceDocumentType.INVOICE_RECEIPT}
+
 
 def _client_ip(request: Request | None) -> str | None:
     return request.client.host if request and request.client else None
@@ -223,6 +225,11 @@ def update_invoice(
             detail="Documentos emitidos não podem ser alterados; anule-os ou emita uma nota de crédito",
         )
     items = updates.pop("items", None)
+    if items is not None and invoice.document_type not in EDITABLE_LINE_TYPES:
+        raise HTTPException(
+            status_code=409,
+            detail="As linhas de notas de crédito e recibos vêm do documento de origem e não podem ser alteradas",
+        )
     if items is not None:
         try:
             replace_lines(invoice, current_user.clinic_id, vat_regime(db, current_user.clinic_id), data.items)

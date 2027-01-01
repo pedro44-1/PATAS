@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
 
 from src.services.agt.constants import REGIME_EXEMPTION_CODES, VAT_EXEMPTIONS, VAT_RATES
 
@@ -24,6 +24,14 @@ class LineAmounts:
     subtotal: Decimal
     tax_amount: Decimal
     total: Decimal
+    settlement_amount: Decimal = Decimal(0)
+
+
+@dataclass(frozen=True)
+class CreditedAmounts:
+    quantity: Decimal = Decimal(0)
+    subtotal: Decimal = Decimal(0)
+    tax_amount: Decimal = Decimal(0)
 
 
 @dataclass(frozen=True)
@@ -37,8 +45,12 @@ def money(value: Decimal) -> Decimal:
     return Decimal(value).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
-def tax_ceil(value: Decimal) -> Decimal:
+def cent_ceil(value: Decimal) -> Decimal:
     return Decimal(value).quantize(CENT, rounding=ROUND_CEILING)
+
+
+def cent_floor(value: Decimal) -> Decimal:
+    return Decimal(value).quantize(CENT, rounding=ROUND_FLOOR)
 
 
 def resolve_line_tax(regime: str, tax_code: str | None, exemption_code: str | None) -> LineTax:
@@ -62,17 +74,48 @@ def resolve_line_tax(regime: str, tax_code: str | None, exemption_code: str | No
 
 def compute_line(quantity: Decimal, unit_price: Decimal, tax_rate: Decimal, settlement: Decimal = Decimal(0)) -> LineAmounts:
     quantity = Decimal(quantity)
-    gross_value = money(quantity * Decimal(unit_price))
     settlement = money(settlement)
-    if settlement > gross_value:
+    exact = quantity * Decimal(unit_price) - settlement
+    if exact < 0:
         raise TaxConfigurationError("O desconto não pode exceder o valor da linha")
-    subtotal = gross_value - settlement
-    unit_price_base = money(subtotal / quantity) if quantity else money(unit_price)
-    if money(quantity * unit_price_base) != subtotal:
-        unit_price_base = money(unit_price)
-        subtotal = money(quantity * unit_price_base)
-    tax_amount = tax_ceil(subtotal * Decimal(tax_rate) / Decimal(100))
-    return LineAmounts(unit_price_base, subtotal, tax_amount, subtotal + tax_amount)
+    subtotal = cent_floor(exact)
+    tax_amount = cent_ceil(subtotal * Decimal(tax_rate) / Decimal(100))
+    return LineAmounts(money(exact / quantity), subtotal, tax_amount, subtotal + tax_amount, settlement)
+
+
+def compute_credit_line(
+    *,
+    quantity: Decimal,
+    source_quantity: Decimal,
+    unit_price: Decimal,
+    tax_rate: Decimal,
+    source_settlement: Decimal,
+    source_subtotal: Decimal,
+    source_tax: Decimal,
+    credited: CreditedAmounts,
+) -> LineAmounts:
+    """Credit the cumulative share minus what was already credited.
+
+    Rounding each note on its own would drift from the source total; rounding the
+    cumulative value up and capping it at the source closes exactly on the last note.
+    """
+    cumulative = credited.quantity + quantity
+    if cumulative >= source_quantity:
+        subtotal_target, tax_target = source_subtotal, source_tax
+    else:
+        exact = source_quantity * unit_price - source_settlement
+        basis = exact if cent_floor(exact) == source_subtotal else source_subtotal
+        subtotal_target = min(source_subtotal, cent_ceil(basis * cumulative / source_quantity))
+        tax_target = min(source_tax, cent_ceil(subtotal_target * tax_rate / Decimal(100)))
+    subtotal = max(Decimal(0), subtotal_target - credited.subtotal)
+    tax_amount = max(Decimal(0), tax_target - credited.tax_amount)
+    gross_value = quantity * unit_price
+    settlement = money(source_settlement * quantity / source_quantity)
+    if abs(gross_value - settlement - subtotal) > CENT:
+        settlement = max(Decimal(0), money(gross_value - subtotal))
+    return LineAmounts(
+        money((gross_value - settlement) / quantity), subtotal, tax_amount, subtotal + tax_amount, settlement
+    )
 
 
 def compute_totals(lines: list[LineAmounts]) -> DocumentTotals:

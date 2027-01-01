@@ -18,8 +18,8 @@ TaxCode = Literal["NOR", "INT", "RED", "ISE"]
 
 
 class InvoiceLineCreate(BaseModel):
-    description: str = Field(..., min_length=1, max_length=500)
-    code: str | None = Field(None, max_length=64)
+    description: str = Field(..., min_length=1, max_length=200)
+    code: str | None = Field(None, max_length=60)
     kind: InvoiceLineKind = InvoiceLineKind.SERVICE
     unit: str = Field("UN", min_length=1, max_length=12)
     quantity: Decimal = Field(Decimal(1), gt=0, decimal_places=3)
@@ -98,7 +98,7 @@ class CreditNoteLine(BaseModel):
 
 
 class CreditNoteCreate(BaseModel):
-    reason: str = Field(..., min_length=3, max_length=255)
+    reason: str = Field(..., min_length=3, max_length=60)
     lines: list[CreditNoteLine] = Field(..., min_length=1, max_length=100)
 
 

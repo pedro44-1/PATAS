@@ -42,7 +42,11 @@ class InvoiceDocumentType(str, enum.Enum):
     INVOICE = "FT"
     INVOICE_RECEIPT = "FR"
     CREDIT_NOTE = "NC"
-    RECEIPT = "RC"
+    RECEIPT = "RG"
+    RECEIPT_LEGACY = "RC"
+
+
+RECEIPT_TYPES = frozenset({InvoiceDocumentType.RECEIPT, InvoiceDocumentType.RECEIPT_LEGACY})
 
 
 class InvoiceLineKind(str, enum.Enum):

@@ -3,6 +3,7 @@ from decimal import Decimal
 ANONYMOUS_CUSTOMER_TAX_ID = "999999999"
 MAX_DOCUMENTS_PER_REQUEST = 30
 DEFAULT_EAC_CODE = "75000"
+OPERATION_TYPES = {"SERVICE": "SG", "PRODUCT": "TB"}
 
 VAT_RATES: dict[str, Decimal] = {
     "NOR": Decimal(14),
@@ -72,7 +73,9 @@ AGT_ERROR_MESSAGES: dict[str, str] = {
     "E09": "A factura já consta no repositório da AGT",
     "E10": "Identificação do cliente incorrecta",
     "E11": "NIF angolano desconhecido na AGT",
-    "E21": "Valor da linha diferente de quantidade × preço",
+    "E16": "Numa nota de crédito, a soma a débito tem de ser superior à soma a crédito",
+    "E17": "A soma a crédito tem de ser superior à soma a débito",
+    "E21": "Valor da linha diferente de quantidade × preço base − desconto",
     "E22": "Total de imposto diferente da soma das linhas",
     "E23": "Total sem imposto diferente da soma das linhas",
     "E24": "Total com imposto diferente da soma das linhas",
@@ -86,6 +89,12 @@ AGT_ERROR_MESSAGES: dict[str, str] = {
     "E38": "Ano do documento diferente do ano da série",
     "E39": "Assinatura do software não coincide com a certificação",
     "E40": "Assinatura do pedido não coincide com a chamada",
+    "E46": "A correcção exige um número de documento novo",
+    "E48": "Estabelecimento desconhecido",
+    "E93": "Documento desconhecido",
     "E94": "NIF diferente do autenticado",
+    "E95": "NIF do emissor diferente do da chamada",
+    "E96": "Pedido ainda em processamento",
+    "E97": "Consulta prematura",
     "E98": "Demasiadas solicitações repetidas",
 }

@@ -3,13 +3,13 @@ from datetime import datetime
 from decimal import Decimal
 
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from src.core.timezones import local_datetime, utc_now
 from src.models.clinic import Clinic
 from src.models.fiscal import ClinicFiscalSettings, VatRegime
 from src.models.invoice import (
+    RECEIPT_TYPES,
     AgtCancelReason,
     AgtDocumentStatus,
     AgtStatus,
@@ -22,9 +22,22 @@ from src.models.invoice import (
 from src.models.owner import Owner
 from src.services.agt.client import AgtCredentials
 from src.services.agt.keys import FiscalKeyError, decrypt_secret, load_issuer_key
-from src.services.agt.payload import sign_document
+from src.services.agt.payload import (
+    AgtValidationError,
+    build_document,
+    sign_document,
+    validate_document,
+)
 from src.services.agt.series import allocate_number
-from src.services.agt.tax import LineAmounts, compute_line, compute_totals, money, resolve_line_tax
+from src.services.agt.tax import (
+    CreditedAmounts,
+    DocumentTotals,
+    LineAmounts,
+    compute_credit_line,
+    compute_line,
+    compute_totals,
+    resolve_line_tax,
+)
 
 CORRECTION_SUPERSEDED_REASON = "Rejeitado pela AGT; substituído por documento de correcção"
 
@@ -100,6 +113,14 @@ def recalculate(invoice: Invoice) -> None:
     invoice.amount = totals.gross_total
 
 
+def _set_amounts(line: InvoiceLine, amounts: LineAmounts) -> None:
+    line.unit_price_base = amounts.unit_price_base
+    line.settlement_amount = amounts.settlement_amount
+    line.subtotal = amounts.subtotal
+    line.tax_amount = amounts.tax_amount
+    line.total = amounts.total
+
+
 def _apply_tax(line: InvoiceLine, regime: str) -> None:
     tax = resolve_line_tax(regime, line.tax_code, line.tax_exemption_code)
     amounts = compute_line(line.quantity, line.unit_price, tax.tax_rate, line.settlement_amount or Decimal(0))
@@ -107,10 +128,7 @@ def _apply_tax(line: InvoiceLine, regime: str) -> None:
     line.tax_code = tax.tax_code
     line.tax_rate = tax.tax_rate
     line.tax_exemption_code = tax.tax_exemption_code
-    line.unit_price_base = amounts.unit_price_base
-    line.subtotal = amounts.subtotal
-    line.tax_amount = amounts.tax_amount
-    line.total = amounts.total
+    _set_amounts(line, amounts)
 
 
 def replace_lines(invoice: Invoice, clinic_id: int, regime: str, items) -> None:
@@ -124,8 +142,8 @@ def replace_lines(invoice: Invoice, clinic_id: int, regime: str, items) -> None:
             kind=item.kind,
             unit=item.unit,
             quantity=item.quantity,
-            unit_price=money(item.unit_price),
-            settlement_amount=money(item.settlement_amount),
+            unit_price=item.unit_price,
+            settlement_amount=item.settlement_amount,
             tax_code=item.tax_code,
             tax_exemption_code=item.tax_exemption_code,
         )
@@ -135,16 +153,7 @@ def replace_lines(invoice: Invoice, clinic_id: int, regime: str, items) -> None:
     recalculate(invoice)
 
 
-def _allocate(db: Session, invoice: Invoice, now: datetime):
-    return allocate_number(db, invoice.clinic_id, invoice.document_type.value, local_datetime(now).year)
-
-
-def _issue(db: Session, invoice: Invoice, ctx: FiscalContext, now: datetime, allocation=None) -> None:
-    series, number = allocation or _allocate(db, invoice, now)
-    invoice.series_id = series.id
-    invoice.series = series.series_code
-    invoice.sequence_number = number
-    invoice.document_number = f"{invoice.document_type.value} {series.series_code}/{number}"
+def _issue(db: Session, invoice: Invoice, ctx: FiscalContext, now: datetime) -> None:
     invoice.system_entry_date = now
     invoice.issued_at = now
     invoice.eac_code = ctx.fiscal.eac_code
@@ -153,6 +162,17 @@ def _issue(db: Session, invoice: Invoice, ctx: FiscalContext, now: datetime, all
     invoice.issuer_address = ctx.clinic.address
     invoice.issuer_phone = ctx.clinic.phone
     invoice.customer_country = invoice.customer_country or "AO"
+    try:
+        validate_document(build_document(invoice))
+    except AgtValidationError as exc:
+        raise IssuanceError(str(exc), 422) from exc
+    series, number = allocate_number(
+        db, invoice.clinic_id, invoice.document_type.value, local_datetime(now).year
+    )
+    invoice.series_id = series.id
+    invoice.series = series.series_code
+    invoice.sequence_number = number
+    invoice.document_number = f"{invoice.document_type.value} {series.series_code}/{number}"
     invoice.document_signature = sign_document(invoice, ctx.issuer_key)
     invoice.agt_status = AgtStatus.PENDING
     invoice.agt_errors = None
@@ -174,13 +194,13 @@ def _is_issued(invoice: Invoice) -> bool:
     return bool(invoice.document_number) and invoice.status != InvoiceStatus.DRAFT
 
 
-def _active_dependents(db: Session, source: Invoice, document_type: InvoiceDocumentType) -> list[Invoice]:
+def _active_dependents(db: Session, source: Invoice, *document_types: InvoiceDocumentType) -> list[Invoice]:
     return (
         db.query(Invoice)
         .filter(
             Invoice.clinic_id == source.clinic_id,
             Invoice.reference_invoice_id == source.id,
-            Invoice.document_type == document_type,
+            Invoice.document_type.in_(document_types),
             Invoice.status != InvoiceStatus.CANCELLED,
         )
         .order_by(Invoice.id)
@@ -198,52 +218,36 @@ def _mark_receipt_source_unpaid(db: Session, receipt: Invoice) -> None:
 def issue_draft(db: Session, invoice: Invoice, *, now: datetime | None = None) -> Invoice:
     if invoice.status != InvoiceStatus.DRAFT or invoice.document_number:
         raise IssuanceError("Apenas rascunhos podem ser emitidos")
+    if invoice.document_type == InvoiceDocumentType.RECEIPT_LEGACY:
+        raise IssuanceError("A AGT já não aceita recibos RC; descarte este rascunho e emita um recibo RG")
     if not invoice.lines and invoice.document_type != InvoiceDocumentType.RECEIPT:
         raise IssuanceError("O documento não tem linhas", 422)
     if invoice.document_type == InvoiceDocumentType.INVOICE_RECEIPT and not invoice.payment_method:
         raise IssuanceError("O método de pagamento é obrigatório para factura-recibo", 422)
     ctx = load_fiscal_context(db, invoice.clinic_id)
     now = now or utc_now()
+    receipt_source = None
     if invoice.document_type in {InvoiceDocumentType.INVOICE, InvoiceDocumentType.INVOICE_RECEIPT}:
-        owner = db.query(Owner).filter(Owner.id == invoice.owner_id, Owner.clinic_id == invoice.clinic_id).first()
-        if owner is None or owner.archived_at is not None:
-            raise IssuanceError("O dono está arquivado e não pode ser faturado")
-        if invoice.appointment is not None:
-            from src.services.appointment_lifecycle import ensure_active_subject
-
-            ensure_active_subject(invoice.appointment)
-        regime = ctx.fiscal.vat_regime.value
-        retaxed = []
-        for line in invoice.lines:
-            tax = resolve_line_tax(regime, line.tax_code, line.tax_exemption_code)
-            retaxed.append((line, tax, compute_line(line.quantity, line.unit_price, tax.tax_rate, line.settlement_amount or 0)))
-        receipt_source = None
+        _refresh_invoice_draft(db, invoice, ctx.fiscal.vat_regime.value)
     else:
-        retaxed = []
-        receipt_source = invoice.reference_invoice if invoice.document_type == InvoiceDocumentType.RECEIPT else None
-        if receipt_source is not None and receipt_source.status != InvoiceStatus.SENT:
-            raise IssuanceError("O documento de origem já não está pendente de pagamento")
-        owner = None
-
-    allocation = _allocate(db, invoice, now)
-    for line, tax, amounts in retaxed:
-        line.tax_type = tax.tax_type
-        line.tax_code = tax.tax_code
-        line.tax_rate = tax.tax_rate
-        line.tax_exemption_code = tax.tax_exemption_code
-        line.unit_price_base = amounts.unit_price_base
-        line.subtotal = amounts.subtotal
-        line.tax_amount = amounts.tax_amount
-        line.total = amounts.total
-    if retaxed:
-        recalculate(invoice)
-    if owner is not None:
-        invoice.customer_name = owner.name
-        invoice.customer_nif = owner.nif or None
-        invoice.customer_address = owner.address
-        invoice.customer_phone = owner.phone
-        invoice.customer_email = owner.email
-    _issue(db, invoice, ctx, now, allocation)
+        source = invoice.reference_invoice
+        if source is None:
+            raise IssuanceError("O documento não tem documento de origem", 422)
+        db.refresh(source, with_for_update=True)
+        if invoice.document_type == InvoiceDocumentType.CREDIT_NOTE:
+            _ensure_valid_source(
+                source, {InvoiceDocumentType.INVOICE, InvoiceDocumentType.INVOICE_RECEIPT}, "A nota de crédito"
+            )
+            for line in invoice.lines:
+                _apply_credit(db, line)
+            recalculate(invoice)
+        else:
+            _ensure_valid_source(source, {InvoiceDocumentType.INVOICE}, "O recibo")
+            if source.status != InvoiceStatus.SENT:
+                raise IssuanceError("O documento de origem já não está pendente de pagamento")
+            _set_receipt_totals(db, invoice, source)
+            receipt_source = source
+    _issue(db, invoice, ctx, now)
     if invoice.document_type in {InvoiceDocumentType.INVOICE_RECEIPT, InvoiceDocumentType.RECEIPT}:
         invoice.status = InvoiceStatus.PAID
         invoice.paid_at = now
@@ -255,18 +259,66 @@ def issue_draft(db: Session, invoice: Invoice, *, now: datetime | None = None) -
     return invoice
 
 
-def credited_quantity(db: Session, line: InvoiceLine) -> Decimal:
-    total = (
-        db.query(func.coalesce(func.sum(InvoiceLine.quantity), 0))
+def _refresh_invoice_draft(db: Session, invoice: Invoice, regime: str) -> None:
+    owner = db.query(Owner).filter(Owner.id == invoice.owner_id, Owner.clinic_id == invoice.clinic_id).first()
+    if owner is None or owner.archived_at is not None:
+        raise IssuanceError("O dono está arquivado e não pode ser faturado")
+    if invoice.appointment is not None:
+        from src.services.appointment_lifecycle import ensure_active_subject
+
+        ensure_active_subject(invoice.appointment)
+    for line in invoice.lines:
+        _apply_tax(line, regime)
+    recalculate(invoice)
+    invoice.customer_name = owner.name
+    invoice.customer_nif = owner.nif or None
+    invoice.customer_address = owner.address
+    invoice.customer_phone = owner.phone
+    invoice.customer_email = owner.email
+
+
+def credited_amounts(db: Session, source_line: InvoiceLine, *, exclude_line_id: int | None = None) -> CreditedAmounts:
+    query = (
+        db.query(InvoiceLine.quantity, InvoiceLine.subtotal, InvoiceLine.tax_amount)
         .join(Invoice, InvoiceLine.invoice_id == Invoice.id)
         .filter(
-            InvoiceLine.reference_line_id == line.id,
+            InvoiceLine.reference_line_id == source_line.id,
             Invoice.document_type == InvoiceDocumentType.CREDIT_NOTE,
             Invoice.status != InvoiceStatus.CANCELLED,
         )
-        .scalar()
     )
-    return Decimal(str(total or 0))
+    if exclude_line_id is not None:
+        query = query.filter(InvoiceLine.id != exclude_line_id)
+    rows = query.all()
+    return CreditedAmounts(
+        quantity=sum((row.quantity for row in rows), Decimal(0)),
+        subtotal=sum((row.subtotal for row in rows), Decimal(0)),
+        tax_amount=sum((row.tax_amount for row in rows), Decimal(0)),
+    )
+
+
+def _apply_credit(db: Session, line: InvoiceLine) -> None:
+    source_line = line.reference_line
+    if source_line is None:
+        raise IssuanceError("Cada linha da nota de crédito tem de indicar a linha de origem", 422)
+    credited = credited_amounts(db, source_line, exclude_line_id=line.id)
+    remaining = Decimal(source_line.quantity) - credited.quantity
+    if line.quantity > remaining:
+        raise IssuanceError(
+            f"A quantidade a creditar na linha {source_line.line_number} excede a quantidade disponível "
+            f"({remaining.normalize():f})",
+            422,
+        )
+    _set_amounts(line, compute_credit_line(
+        quantity=Decimal(line.quantity),
+        source_quantity=Decimal(source_line.quantity),
+        unit_price=Decimal(source_line.unit_price),
+        tax_rate=Decimal(source_line.tax_rate),
+        source_settlement=Decimal(source_line.settlement_amount or 0),
+        source_subtotal=Decimal(source_line.subtotal),
+        source_tax=Decimal(source_line.tax_amount),
+        credited=credited,
+    ))
 
 
 def _ensure_valid_source(source: Invoice, allowed: set[InvoiceDocumentType], label: str) -> None:
@@ -311,15 +363,7 @@ def create_credit_note(db: Session, source: Invoice, reason: str, lines, *, now:
     _copy_customer(credit_note, source)
     for number, (line_id, quantity) in enumerate(requested.items(), start=1):
         line = source_lines[line_id]
-        remaining = Decimal(line.quantity) - credited_quantity(db, line)
-        if quantity > remaining:
-            raise IssuanceError(
-                f"A quantidade a creditar na linha {line.line_number} excede a quantidade disponível ({remaining.normalize():f})",
-                422,
-            )
-        settlement = money(Decimal(line.settlement_amount or 0) * quantity / Decimal(line.quantity))
-        amounts = compute_line(quantity, line.unit_price, line.tax_rate, settlement)
-        credit_note.lines.append(InvoiceLine(
+        credit_line = InvoiceLine(
             clinic_id=source.clinic_id,
             line_number=number,
             description=line.description,
@@ -328,41 +372,48 @@ def create_credit_note(db: Session, source: Invoice, reason: str, lines, *, now:
             unit=line.unit,
             quantity=quantity,
             unit_price=line.unit_price,
-            unit_price_base=amounts.unit_price_base,
-            settlement_amount=settlement,
             tax_type=line.tax_type,
             tax_code=line.tax_code,
             tax_rate=line.tax_rate,
             tax_exemption_code=line.tax_exemption_code,
-            subtotal=amounts.subtotal,
-            tax_amount=amounts.tax_amount,
-            total=amounts.total,
             reference_line_id=line.id,
-        ))
+            reference_line=line,
+        )
+        _apply_credit(db, credit_line)
+        credit_note.lines.append(credit_line)
     recalculate(credit_note)
     credit_note.reference_invoice = source
-    allocation = _allocate(db, credit_note, now)
+    _issue(db, credit_note, ctx, now)
+    credit_note.status = InvoiceStatus.SENT
     db.add(credit_note)
     db.flush()
-    _issue(db, credit_note, ctx, now, allocation)
-    credit_note.status = InvoiceStatus.SENT
     return credit_note
+
+
+def _set_receipt_totals(db: Session, receipt: Invoice, source: Invoice) -> None:
+    credit_notes = _active_dependents(db, source, InvoiceDocumentType.CREDIT_NOTE)
+    if any(note.agt_status == AgtStatus.INVALID or not note.document_number for note in credit_notes):
+        raise IssuanceError("Corrija e emita primeiro as notas de crédito rejeitadas desta factura")
+    totals = DocumentTotals(
+        net_total=source.subtotal - sum(note.subtotal for note in credit_notes),
+        tax_payable=source.tax_total - sum(note.tax_total for note in credit_notes),
+        gross_total=source.amount - sum(note.amount for note in credit_notes),
+    )
+    if totals.gross_total <= 0:
+        raise IssuanceError("A factura já foi totalmente creditada; não há valor a receber")
+    receipt.subtotal = totals.net_total
+    receipt.tax_total = totals.tax_payable
+    receipt.amount = totals.gross_total
 
 
 def create_receipt(db: Session, source: Invoice, payment_method: PaymentMethod, *, now: datetime | None = None) -> Invoice:
     _ensure_valid_source(source, {InvoiceDocumentType.INVOICE}, "O recibo")
     if source.status != InvoiceStatus.SENT:
         raise IssuanceError("A factura já está paga")
-    if _active_dependents(db, source, InvoiceDocumentType.RECEIPT):
+    if _active_dependents(db, source, *RECEIPT_TYPES):
         raise IssuanceError("A factura já tem um recibo emitido")
     ctx = load_fiscal_context(db, source.clinic_id)
     now = now or utc_now()
-    credit_notes = [note for note in _active_dependents(db, source, InvoiceDocumentType.CREDIT_NOTE) if note.document_number]
-    net = Decimal(source.subtotal) - sum((Decimal(note.subtotal) for note in credit_notes), Decimal(0))
-    tax = Decimal(source.tax_total) - sum((Decimal(note.tax_total) for note in credit_notes), Decimal(0))
-    gross = Decimal(source.amount) - sum((Decimal(note.amount) for note in credit_notes), Decimal(0))
-    if gross <= 0:
-        raise IssuanceError("A factura já foi totalmente creditada; não há valor a receber")
     receipt = Invoice(
         clinic_id=source.clinic_id,
         owner_id=source.owner_id,
@@ -372,23 +423,20 @@ def create_receipt(db: Session, source: Invoice, payment_method: PaymentMethod, 
         reference_invoice_id=source.id,
         description=f"Recibo de {source.document_number}",
         currency=source.currency,
-        amount=money(gross),
-        subtotal=money(net),
-        tax_total=money(tax),
         payment_method=payment_method,
         status=InvoiceStatus.DRAFT,
     )
     _copy_customer(receipt, source)
     receipt.reference_invoice = source
-    allocation = _allocate(db, receipt, now)
-    db.add(receipt)
-    db.flush()
-    _issue(db, receipt, ctx, now, allocation)
+    _set_receipt_totals(db, receipt, source)
+    _issue(db, receipt, ctx, now)
     receipt.status = InvoiceStatus.PAID
     receipt.paid_at = now
+    db.add(receipt)
     source.status = InvoiceStatus.PAID
     source.paid_at = now
     source.payment_method = source.payment_method or payment_method
+    db.flush()
     return receipt
 
 
@@ -400,17 +448,17 @@ def cancel_document(db: Session, invoice: Invoice, reason_code: AgtCancelReason,
     if invoice.agt_status == AgtStatus.INVALID:
         raise IssuanceError("Documentos rejeitados pela AGT não são anulados; emita uma correcção")
     if invoice.document_type in {InvoiceDocumentType.INVOICE, InvoiceDocumentType.INVOICE_RECEIPT} and (
-        _active_dependents(db, invoice, InvoiceDocumentType.RECEIPT)
+        _active_dependents(db, invoice, *RECEIPT_TYPES)
         or _active_dependents(db, invoice, InvoiceDocumentType.CREDIT_NOTE)
     ):
         raise IssuanceError("Anule primeiro os recibos e notas de crédito associados a este documento")
     if (
         invoice.document_type == InvoiceDocumentType.CREDIT_NOTE
         and invoice.reference_invoice is not None
-        and _active_dependents(db, invoice.reference_invoice, InvoiceDocumentType.RECEIPT)
+        and _active_dependents(db, invoice.reference_invoice, *RECEIPT_TYPES)
     ):
         raise IssuanceError("Anule primeiro o recibo do documento de origem")
-    if invoice.document_type == InvoiceDocumentType.RECEIPT:
+    if invoice.document_type in RECEIPT_TYPES:
         _mark_receipt_source_unpaid(db, invoice)
     invoice.status = InvoiceStatus.CANCELLED
     invoice.document_status = AgtDocumentStatus.CANCELLED
@@ -434,8 +482,9 @@ def create_correction(db: Session, invoice: Invoice) -> Invoice:
     if existing:
         raise IssuanceError("Já existe uma correcção para este documento")
     original_reason = invoice.reason
+    is_legacy_receipt = invoice.document_type == InvoiceDocumentType.RECEIPT_LEGACY
     if invoice.status != InvoiceStatus.CANCELLED:
-        if invoice.document_type == InvoiceDocumentType.RECEIPT:
+        if invoice.document_type in RECEIPT_TYPES:
             _mark_receipt_source_unpaid(db, invoice)
         invoice.status = InvoiceStatus.CANCELLED
         invoice.reason = CORRECTION_SUPERSEDED_REASON
@@ -444,8 +493,9 @@ def create_correction(db: Session, invoice: Invoice) -> Invoice:
         clinic_id=invoice.clinic_id,
         owner_id=invoice.owner_id,
         appointment_id=invoice.appointment_id,
-        document_type=invoice.document_type,
-        document_status=AgtDocumentStatus.CORRECTION,
+        document_type=InvoiceDocumentType.RECEIPT if is_legacy_receipt else invoice.document_type,
+        # A correction must keep the document type (E37), so a rejected RC is replaced by a new, normal RG.
+        document_status=AgtDocumentStatus.NORMAL if is_legacy_receipt else AgtDocumentStatus.CORRECTION,
         rejected_document_no=invoice.document_number,
         reference_invoice_id=invoice.reference_invoice_id,
         description=invoice.description,

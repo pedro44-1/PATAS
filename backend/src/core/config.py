@@ -1,8 +1,10 @@
 import os
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings
+
+AGT_SUPPORTED_SCHEMA_VERSION = "2.0"
 
 
 class Settings(BaseSettings):
@@ -32,12 +34,19 @@ class Settings(BaseSettings):
     WHATSAPP_REQUEST_TIMEOUT_SECONDS: float = 10.0
     AGT_MODE: str = "mock"
     AGT_BASE_URL: str = "https://sifphml.minfin.gov.ao/sigt/fe/v1"
-    AGT_SCHEMA_VERSION: str = "1.0"
+    AGT_SCHEMA_VERSION: str = AGT_SUPPORTED_SCHEMA_VERSION
     AGT_TIMEOUT_SECONDS: float = 30.0
     AGT_SOFTWARE_PRODUCT_ID: str = "PATAS"
     AGT_SOFTWARE_PRODUCT_VERSION: str = "1.0.0"
     AGT_SOFTWARE_VALIDATION_NUMBER: str | None = None
     AGT_SOFTWARE_PRIVATE_KEY_PATH: str | None = None
+    AGT_SIGNATURE_VERSION: int = Field(1, ge=1)
+    AGT_JWS_HEADER_TYP: Literal["JWT", "JOSE"] = "JWT"
+    AGT_SOFTWARE_SIGNATURE_SCOPE: Literal["full", "core"] = "full"
+    AGT_SERIES_SIGNATURE_INCLUDES_CONTINGENCY: bool = False
+    AGT_SERIES_OMIT_SIGNATURE_VERSION: bool = False
+    AGT_QUERY_DOCUMENT_PARAMETER: Literal["invoiceNo", "documentNo"] = "invoiceNo"
+    AGT_COMPANY_NAME_SOURCE: Literal["customer", "issuer"] = "customer"
     FISCAL_KEY_ENCRYPTION_KEY: SecretStr | None = None
     AGT_WORKER_ENABLED: bool = False
     AGT_POLL_INTERVAL_SECONDS: int = 30
@@ -92,6 +101,11 @@ class Settings(BaseSettings):
 
         if self.AGT_MODE not in {"mock", "agt"}:
             raise ValueError("AGT_MODE must be 'mock' or 'agt'")
+
+        if self.AGT_SCHEMA_VERSION != AGT_SUPPORTED_SCHEMA_VERSION:
+            raise ValueError(
+                f"AGT_SCHEMA_VERSION must be {AGT_SUPPORTED_SCHEMA_VERSION}; AGT no longer accepts schema 1"
+            )
 
         if self.AGT_MODE == "agt":
             required = {

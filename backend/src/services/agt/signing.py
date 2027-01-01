@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
 
-JWS_HEADER = {"alg": "RS256", "typ": "JWT"}
+from src.core.config import settings
 
 
 class SignatureError(ValueError):
@@ -22,16 +22,30 @@ def _b64url_decode(data: str) -> bytes:
     return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
 
 
+def jws_header() -> dict[str, str]:
+    if settings.AGT_JWS_HEADER_TYP == "JOSE":
+        return {"typ": "JOSE", "alg": "RS256"}
+    return {"alg": "RS256", "typ": "JWT"}
+
+
 def signing_payload(fields: list[tuple[str, Any]]) -> str:
     return json.dumps(dict(fields), ensure_ascii=False, separators=(",", ":"))
 
 
 def sign_jws(fields: list[tuple[str, Any]], private_key: RSAPrivateKey) -> str:
-    header = _b64url(json.dumps(JWS_HEADER, separators=(",", ":")).encode("utf-8"))
+    header = _b64url(json.dumps(jws_header(), separators=(",", ":")).encode("utf-8"))
     payload = _b64url(signing_payload(fields).encode("utf-8"))
     signing_input = f"{header}.{payload}".encode("ascii")
     signature = private_key.sign(signing_input, padding.PKCS1v15(), hashes.SHA256())
     return f"{header}.{payload}.{_b64url(signature)}"
+
+
+def read_jws_claims(token: str) -> dict:
+    try:
+        _, payload, _ = token.split(".")
+        return json.loads(_b64url_decode(payload))
+    except ValueError as exc:
+        raise SignatureError("JWS compacto inválido") from exc
 
 
 def verify_jws(token: str, public_key: RSAPublicKey | str) -> dict:

@@ -5,6 +5,15 @@ import pytest
 ITEM = {"description": "Consulta", "kind": "SERVICE", "unit": "UN", "quantity": 1, "unit_price": 100}
 
 
+@pytest.fixture
+def fiscal_series(fiscal_series, db_session, clinic):
+    from conftest import make_series
+
+    if "RG" not in fiscal_series:
+        fiscal_series["RG"] = make_series(db_session, clinic.id, "RG")
+    return fiscal_series
+
+
 def _create(client, headers, owner, **extra):
     payload = {"owner_id": owner.id, "items": [ITEM], **extra}
     response = client.post("/api/v1/invoices/", headers=headers, json=payload)
@@ -281,7 +290,7 @@ def test_issue_ft_allocates_number_and_signs(client, vet_headers, invoice, fisca
         "documentNo", "taxRegistrationNumber", "documentType", "documentDate",
         "customerTaxID", "customerCountry", "companyName", "documentTotals",
     ]
-    assert payload["documentTotals"] == {"taxPayable": "14.00", "netTotal": "100.00", "grossTotal": "114.00"}
+    assert payload["documentTotals"] == {"taxPayable": 14, "netTotal": 100, "grossTotal": 114}
 
     second = _issue(client, vet_headers, _create(client, vet_headers, stored.owner)["id"])
     assert second["document_number"] == f"FT {series.series_code}/2"
@@ -304,7 +313,8 @@ def test_receipt_pays_ft(client, vet_headers, invoice, fiscal_series):
     response = client.post(f"/api/v1/invoices/{invoice.id}/receipt", headers=vet_headers, json={"payment_method": "cash"})
     assert response.status_code == 200, response.text
     receipt = response.json()
-    assert receipt["document_type"] == "RC"
+    assert receipt["document_type"] == "RG"
+    assert receipt["document_number"].startswith("RG ")
     assert receipt["status"] == "paid"
     assert receipt["reference_invoice_id"] == invoice.id
     assert receipt["items"] == []
@@ -482,3 +492,122 @@ def test_archived_owner_blocks_issue(client, vet_headers, owner, fiscal_series, 
     owner.archived_at = utc_now()
     db_session.commit()
     assert client.post(f"/api/v1/invoices/{draft['id']}/issue", headers=vet_headers).status_code == 409
+
+
+def test_invalid_document_does_not_consume_series_number(client, vet_headers, owner, fiscal_series, db_session):
+    free = _create(client, vet_headers, owner, items=[{"description": "Oferta", "quantity": 1, "unit_price": 0}])
+    refused = client.post(f"/api/v1/invoices/{free['id']}/issue", headers=vet_headers)
+    assert refused.status_code == 422
+    assert "E17" in refused.json()["detail"]
+    db_session.refresh(fiscal_series["FT"])
+    assert fiscal_series["FT"].next_number == 1
+    issued = _issue(client, vet_headers, _create(client, vet_headers, owner)["id"])
+    assert issued["sequence_number"] == 1
+
+
+def _credit(client, headers, source, quantity):
+    response = client.post(f"/api/v1/invoices/{source['id']}/credit-note", headers=headers, json={
+        "reason": "Devolução", "lines": [{"source_line_id": source["items"][0]["id"], "quantity": quantity}],
+    })
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_partial_credit_notes_add_up_to_the_invoice(client, vet_headers, owner, fiscal_series):
+    ft = _issue(client, vet_headers, _create(client, vet_headers, owner, items=[
+        {"description": "Vacina", "quantity": 3, "unit_price": 100, "settlement_amount": "1.00"},
+    ])["id"])
+    assert Decimal(ft["subtotal"]) == Decimal("299.00")
+    notes = [_credit(client, vet_headers, ft, 1) for _ in range(3)]
+    assert [Decimal(note["subtotal"]) for note in notes] == [Decimal("99.67"), Decimal("99.67"), Decimal("99.66")]
+    for field in ("subtotal", "tax_total", "amount"):
+        assert sum(Decimal(note[field]) for note in notes) == Decimal(ft[field])
+    receipt = client.post(f"/api/v1/invoices/{ft['id']}/receipt", headers=vet_headers, json={"payment_method": "cash"})
+    assert receipt.status_code == 409
+    assert "totalmente creditada" in receipt.json()["detail"]
+
+
+def test_credit_note_reason_fits_agt_limit(client, vet_headers, invoice, fiscal_series):
+    ft = _issue(client, vet_headers, invoice.id)
+    response = client.post(f"/api/v1/invoices/{ft['id']}/credit-note", headers=vet_headers, json={
+        "reason": "x" * 61, "lines": [{"source_line_id": ft["items"][0]["id"], "quantity": 1}],
+    })
+    assert response.status_code == 422
+
+
+def test_rejected_credit_note_correction_keeps_amounts_and_blocks_receipt(
+    client, vet_headers, owner, fiscal_series, mock_agt
+):
+    ft = _issue(client, vet_headers, _create(client, vet_headers, owner, items=[
+        {"description": "Vacina", "quantity": 3, "unit_price": 100, "settlement_amount": "1.00"},
+    ])["id"])
+    first = _credit(client, vet_headers, ft, 1)
+    second = _credit(client, vet_headers, ft, 1)
+    mock_agt.invalid_documents[first["document_number"]] = [{"idError": "E14", "descriptionError": "x"}]
+    client.post(f"/api/v1/invoices/{first['id']}/agt-refresh", headers=vet_headers)
+    receipt_url = f"/api/v1/invoices/{ft['id']}/receipt"
+    assert client.post(receipt_url, headers=vet_headers, json={"payment_method": "cash"}).status_code == 409
+    draft = client.post(f"/api/v1/invoices/{first['id']}/correct", headers=vet_headers).json()
+    assert client.post(receipt_url, headers=vet_headers, json={"payment_method": "cash"}).status_code == 409
+    edited = client.patch(f"/api/v1/invoices/{draft['id']}", headers=vet_headers, json={"items": [ITEM]})
+    assert edited.status_code == 409
+    issued = _issue(client, vet_headers, draft["id"])
+    assert issued["document_status"] == "C"
+    assert issued["amount"] == first["amount"]
+    receipt = client.post(receipt_url, headers=vet_headers, json={"payment_method": "cash"}).json()
+    assert Decimal(receipt["amount"]) == Decimal(ft["amount"]) - Decimal(issued["amount"]) - Decimal(second["amount"])
+
+
+def _legacy_receipt(db_session, source_id, **overrides):
+    from src.core.timezones import utc_now
+    from src.models.invoice import AgtStatus, Invoice, InvoiceDocumentType, InvoiceStatus
+
+    source = db_session.get(Invoice, source_id)
+    values = {
+        "clinic_id": source.clinic_id, "owner_id": source.owner_id, "reference_invoice_id": source.id,
+        "document_type": InvoiceDocumentType.RECEIPT_LEGACY, "document_number": "RC RC26/1",
+        "amount": source.amount, "subtotal": source.subtotal, "tax_total": source.tax_total,
+        "status": InvoiceStatus.PAID, "agt_status": AgtStatus.INVALID, "issued_at": utc_now(),
+        "payment_method": "cash", **overrides,
+    }
+    receipt = Invoice(**values)
+    db_session.add(receipt)
+    source.status = InvoiceStatus.PAID
+    db_session.commit()
+    return receipt
+
+
+def test_legacy_rc_is_readable_and_replaced_by_rg(client, vet_headers, invoice, fiscal_series, db_session):
+    ft = _issue(client, vet_headers, invoice.id)
+    legacy = _legacy_receipt(db_session, ft["id"])
+    read = client.get(f"/api/v1/invoices/{legacy.id}", headers=vet_headers)
+    assert read.status_code == 200
+    assert read.json()["document_type"] == "RC"
+    blocked = client.post(
+        f"/api/v1/invoices/{ft['id']}/cancel", headers=vet_headers, json={"reason_code": "I", "reason": "Errado"}
+    )
+    assert blocked.status_code == 409
+
+    draft = client.post(f"/api/v1/invoices/{legacy.id}/correct", headers=vet_headers).json()
+    assert (draft["document_type"], draft["document_status"]) == ("RG", "N")
+    assert client.post(f"/api/v1/invoices/{legacy.id}/correct", headers=vet_headers).status_code == 409
+    issued = _issue(client, vet_headers, draft["id"])
+    assert issued["document_number"].startswith("RG ")
+    assert client.get(f"/api/v1/invoices/{ft['id']}", headers=vet_headers).json()["status"] == "paid"
+
+
+def test_legacy_rc_cannot_be_created_or_issued(client, vet_headers, invoice, owner, fiscal_series, db_session):
+    from src.models.invoice import AgtStatus, InvoiceStatus
+
+    for document_type in ("RC", "RG"):
+        created = client.post("/api/v1/invoices/", headers=vet_headers, json={
+            "owner_id": owner.id, "document_type": document_type, "items": [ITEM], "payment_method": "cash",
+        })
+        assert created.status_code == 422
+    ft = _issue(client, vet_headers, invoice.id)
+    draft = _legacy_receipt(
+        db_session, ft["id"], document_number=None, status=InvoiceStatus.DRAFT, agt_status=AgtStatus.DRAFT
+    )
+    response = client.post(f"/api/v1/invoices/{draft.id}/issue", headers=vet_headers)
+    assert response.status_code == 409
+    assert "RG" in response.json()["detail"]
