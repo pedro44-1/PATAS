@@ -105,7 +105,12 @@ export function CreditNoteDialog({ invoice, onOpenChange, pending, onConfirm }: 
   }, [invoice]);
 
   const items = invoice?.items ?? [];
-  const totals = previewTotals(items.map((item) => previewLine(quantities[item.id] ?? 0, item.unit_price_base || item.unit_price, item.tax_rate, "NC")));
+  const totals = previewTotals(items.map((item) => {
+    const quantity = quantities[item.id] ?? 0;
+    // Opposite roundings would show a full credit one cent above the invoice; the server closes it exactly.
+    if (quantity === Number(item.quantity)) return { subtotal: Number(item.subtotal), tax: Number(item.tax_amount), total: Number(item.total) };
+    return previewLine(quantity, item.unit_price_base || item.unit_price, item.tax_rate, "NC");
+  }));
 
   function submit(event: React.FormEvent) {
     event.preventDefault();

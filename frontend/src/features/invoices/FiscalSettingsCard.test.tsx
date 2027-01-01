@@ -34,6 +34,7 @@ const settings: FiscalSettings = {
   establishment_number: "1",
   key_source: "generated",
   agt_mode: "mock",
+  agt_environment: "mock",
   software_validation_number: "123/AGT/2026",
 };
 

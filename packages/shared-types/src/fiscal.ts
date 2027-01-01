@@ -16,6 +16,7 @@ export interface FiscalSettings {
   eac_code: string;
   establishment_number: string;
   agt_mode: string;
+  agt_environment: "mock" | "homologation" | "production";
   software_validation_number: string | null;
 }
 

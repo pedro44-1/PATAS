@@ -11,7 +11,7 @@ import { agtQrUrl } from "./AgtQrCode";
 const ANONYMOUS_CUSTOMER_NIF = "999999999";
 const MOCK_REQUEST_PREFIX = "MOCK-";
 
-type FiscalNotice = "mock" | "draft" | "cancelled" | "unknownMode" | "invalid" | "pending";
+type FiscalNotice = "mock" | "homologation" | "draft" | "cancelled" | "unknownMode" | "invalid" | "pending";
 
 export interface PrintParty {
   name: string;
@@ -49,6 +49,7 @@ function fiscalNotice({ invoice, fiscal, mockSubmission }: InvoicePrintData): Fi
   if (!invoice.document_number) return "draft";
   if (invoice.document_status === "A") return "cancelled";
   if (!fiscal) return "unknownMode";
+  if (fiscal.agt_environment !== "production") return "homologation";
   if (invoice.agt_status === "invalid") return "invalid";
   return invoice.agt_status === "valid" ? null : "pending";
 }

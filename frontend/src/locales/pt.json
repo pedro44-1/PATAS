@@ -489,6 +489,7 @@
       "invalid": "AGT inválido"
     },
     "agtErrors": "Erros devolvidos pela AGT",
+    "agtNotice": "Última resposta da AGT",
     "reference": "Ref.: {{number}}",
     "correctionOf": "Corrige {{number}}",
     "actions": {
@@ -1075,6 +1076,7 @@
     "noFiscalValue": "Sem validade fiscal.",
     "fiscalNotice": {
       "mock": "Documento de teste, não comunicado à AGT.",
+      "homologation": "Documento emitido no ambiente de homologação da AGT.",
       "draft": "Este documento é um rascunho.",
       "cancelled": "Este documento foi anulado.",
       "unknownMode": "Não foi possível confirmar o ambiente de emissão.",

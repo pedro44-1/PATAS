@@ -43,7 +43,7 @@ function invoice(overrides: Record<string, unknown> = {}) {
 function mockApis(data: Record<string, unknown> = {}) {
   api.invoice.mockImplementation((id: number) => Promise.resolve({ data: id === 12 ? invoice(data) : invoice() }));
   api.clinic.mockResolvedValue({ data: { id: 1, name: "Patas Felizes", address: "Luanda", phone: null, email: null, nif: "5417038291", logo_data_uri: null } });
-  api.fiscal.mockResolvedValue({ data: { agt_mode: "agt", software_validation_number: "123/AGT/2026" } });
+  api.fiscal.mockResolvedValue({ data: { agt_mode: "agt", agt_environment: "production", software_validation_number: "123/AGT/2026" } });
   api.agtStatus.mockResolvedValue({ data: { request_id: "REQ-1" } });
 }
 
@@ -198,12 +198,13 @@ describe("InvoicePrint legal requirements", () => {
 
   it.each([
     ["mock", { agt_status: "valid" }, { agt_mode: "mock" }, "REQ-1"],
-    ["mock", { agt_status: "valid" }, { agt_mode: "agt" }, "MOCK-00000001"],
-    ["pending", { agt_status: "pending" }, { agt_mode: "agt" }, null],
-    ["pending", { agt_status: "submitted" }, { agt_mode: "agt" }, "REQ-1"],
-    ["invalid", { agt_status: "invalid" }, { agt_mode: "agt" }, "REQ-1"],
-    ["draft", { document_number: null, agt_status: "draft" }, { agt_mode: "agt" }, null],
-    ["cancelled", { document_status: "A" }, { agt_mode: "agt" }, "REQ-1"],
+    ["mock", { agt_status: "valid" }, { agt_mode: "agt", agt_environment: "production" }, "MOCK-00000001"],
+    ["homologation", { agt_status: "valid" }, { agt_mode: "agt", agt_environment: "homologation" }, "REQ-1"],
+    ["pending", { agt_status: "pending" }, { agt_mode: "agt", agt_environment: "production" }, null],
+    ["pending", { agt_status: "submitted" }, { agt_mode: "agt", agt_environment: "production" }, "REQ-1"],
+    ["invalid", { agt_status: "invalid" }, { agt_mode: "agt", agt_environment: "production" }, "REQ-1"],
+    ["draft", { document_number: null, agt_status: "draft" }, { agt_mode: "agt", agt_environment: "production" }, null],
+    ["cancelled", { document_status: "A" }, { agt_mode: "agt", agt_environment: "production" }, "REQ-1"],
     ["unknownMode", { agt_status: "valid" }, null, "REQ-1"],
   ])("states that there is no fiscal validity: %s (%j)", async (notice, data, fiscal, requestId) => {
     for (const [format, testId] of [["a4-bw", "invoice-a4"], ["thermal", "invoice-thermal"]]) {

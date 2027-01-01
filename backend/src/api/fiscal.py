@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -57,6 +58,12 @@ def _client_ip(request: Request | None) -> str | None:
     return request.client.host if request and request.client else None
 
 
+def _agt_environment() -> str:
+    if settings.AGT_MODE != "agt":
+        return "mock"
+    return "homologation" if "hml" in (urlsplit(settings.AGT_BASE_URL).hostname or "") else "production"
+
+
 def _settings_response(fiscal: ClinicFiscalSettings | None) -> FiscalSettingsResponse:
     return FiscalSettingsResponse(
         enabled=bool(fiscal and fiscal.enabled),
@@ -70,6 +77,7 @@ def _settings_response(fiscal: ClinicFiscalSettings | None) -> FiscalSettingsRes
         eac_code=fiscal.eac_code if fiscal else DEFAULT_EAC_CODE,
         establishment_number=fiscal.establishment_number if fiscal else "1",
         agt_mode=settings.AGT_MODE,
+        agt_environment=_agt_environment(),
         software_validation_number=settings.AGT_SOFTWARE_VALIDATION_NUMBER,
     )
 

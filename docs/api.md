@@ -574,7 +574,7 @@ curl -X PUT http://localhost:8000/api/v1/fiscal/settings \
   -d '{"enabled": true, "agt_username": "<utilizador AGT>", "agt_password": "<palavra-passe AGT>", "vat_regime": "GERAL", "eac_code": "75000", "establishment_number": "SEDE"}'
 ```
 
-A resposta inclui `has_agt_password`, `has_private_key`, `public_key_pem`, `key_generated_at`, `key_source` (`generated` ou `imported`), `agt_mode` e `software_validation_number` (estes dois vêm do ambiente). A palavra-passe é cifrada (Fernet, `FISCAL_KEY_ENCRYPTION_KEY`). O NIF emissor é o NIF da clínica (`PATCH /clinics/me`).
+A resposta inclui `has_agt_password`, `has_private_key`, `public_key_pem`, `key_generated_at`, `key_source` (`generated` ou `imported`), `agt_mode`, `agt_environment` (`mock`, `homologation` ou `production`, pelo endereço da AGT) e `software_validation_number` (estes três vêm do ambiente). A palavra-passe é cifrada (Fernet, `FISCAL_KEY_ENCRYPTION_KEY`). O NIF emissor é o NIF da clínica (`PATCH /clinics/me`).
 
 ### Chaves
 

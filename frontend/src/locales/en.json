@@ -645,6 +645,7 @@
       "invalid": "AGT invalid"
     },
     "agtErrors": "Errors returned by AGT",
+    "agtNotice": "Latest AGT response",
     "reference": "Ref.: {{number}}",
     "correctionOf": "Corrects {{number}}",
     "actions": {
@@ -1075,6 +1076,7 @@
     "noFiscalValue": "No fiscal validity.",
     "fiscalNotice": {
       "mock": "Test document, not reported to AGT.",
+      "homologation": "Document issued in the AGT homologation environment.",
       "draft": "This document is a draft.",
       "cancelled": "This document was cancelled.",
       "unknownMode": "The issuing environment could not be confirmed.",

@@ -199,6 +199,14 @@ describe("Invoices actions by state", () => {
     expect(invoicesApi.correct).toHaveBeenCalledWith(4);
   });
 
+  it("shows why a pending document has not reached AGT yet", async () => {
+    invoicesApi.list.mockResolvedValue({ data: [invoice({ id: 2, status: "sent", document_number: "FT PT2026/1", agt_status: "pending", agt_errors: [{ idError: "", descriptionError: "A AGT não respondeu" }] })], headers: {} });
+    render(<Invoices />);
+    await screen.findByTestId("invoice-row-2");
+    expect(row(2).getByText("invoices.agtNotice")).toBeInTheDocument();
+    expect(row(2).getByText("A AGT não respondeu")).toBeInTheDocument();
+  });
+
   it("issues a draft only after confirmation", async () => {
     invoicesApi.issue.mockResolvedValue({ data: { ...draft, document_number: "FT PT2026/3" } });
     render(<Invoices />);
@@ -240,6 +248,15 @@ describe("Credit note preview", () => {
     await userEvent.click(row(2).getByRole("button", { name: /invoices.actions.creditNote/ }));
     fireEvent.change(await screen.findByLabelText("invoices.creditNoteDialog.quantity"), { target: { value: "0.333" } });
     expect(screen.getByText("invoices.creditNoteDialog.total").parentElement).toHaveTextContent(kz(3.34));
+  });
+
+  it("never previews a full credit above the invoiced line", async () => {
+    invoicesApi.list.mockResolvedValue({ data: [invoice({ id: 2, status: "sent", document_number: "FT PT2026/1", items: [line({ quantity: "1.500", unit_price: "33.33", unit_price_base: "33.33", subtotal: "49.99", tax_amount: "7.00", total: "56.99" })] })], headers: {} });
+    render(<Invoices />);
+    await screen.findByTestId("invoice-row-2");
+    await userEvent.click(row(2).getByRole("button", { name: /invoices.actions.creditNote/ }));
+    fireEvent.change(await screen.findByLabelText("invoices.creditNoteDialog.quantity"), { target: { value: "1.5" } });
+    expect(screen.getByText("invoices.creditNoteDialog.total").parentElement).toHaveTextContent(kz(56.99));
   });
 });
 

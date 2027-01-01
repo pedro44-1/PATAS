@@ -399,7 +399,7 @@ export default function Invoices() {
             <Badge variant={isCancelled(invoice) && invoice.document_number ? "destructive" : "secondary"}>{statusLabel(invoice)}</Badge>
             {invoice.agt_status !== "draft" && <Badge className={AGT_BADGE_CLASSES[invoice.agt_status]}>{invoice.agt_status === "invalid" && <AlertTriangle />}{t(`invoices.agtStatus.${invoice.agt_status}`)}</Badge>}
           </div>
-          {invoice.agt_status === "invalid" && invoice.agt_errors && invoice.agt_errors.length > 0 && <div className="mt-1 max-w-72 text-[11px] text-destructive"><p className="font-semibold">{t("invoices.agtErrors")}</p><ul className="list-disc pl-4">{invoice.agt_errors.map((agtError, index) => <li key={`${agtError.idError}-${index}`}>{agtError.idError}: {agtError.descriptionError}</li>)}</ul></div>}
+          {invoice.agt_errors && invoice.agt_errors.length > 0 && <div className={`mt-1 max-w-72 text-[11px] ${invoice.agt_status === "invalid" ? "text-destructive" : "text-amber-700"}`}><p className="font-semibold">{t(invoice.agt_status === "invalid" ? "invoices.agtErrors" : "invoices.agtNotice")}</p><ul className="list-disc pl-4">{invoice.agt_errors.map((agtError, index) => <li key={`${agtError.idError}-${index}`}>{[agtError.idError, agtError.descriptionError].filter(Boolean).join(": ")}</li>)}</ul></div>}
         </TableCell>
         <TableCell className="max-w-52 truncate">{invoice.items?.[0]?.description ?? invoice.description ?? "-"}</TableCell>
         <TableCell className="pr-5"><div className="flex flex-wrap justify-end gap-2">{rowActions(invoice)}</div></TableCell>

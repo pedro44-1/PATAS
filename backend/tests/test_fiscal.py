@@ -177,6 +177,20 @@ def test_real_mode_only_signs_with_a_key_issued_by_the_agt(db_session, clinic, f
     assert load_fiscal_context(db_session, clinic.id)
 
 
+@pytest.mark.parametrize(("mode", "url", "expected"), [
+    ("mock", "https://agt.test/fe/v1", "mock"),
+    ("agt", "https://sifphml.minfin.gov.ao/sigt/fe/v1", "homologation"),
+    ("agt", "https://agt.test/fe/v1", "production"),
+])
+def test_settings_expose_the_agt_environment(client, admin_headers, monkeypatch, mode, url, expected):
+    from src.core.config import settings
+
+    monkeypatch.setattr(settings, "AGT_MODE", mode)
+    monkeypatch.setattr(settings, "AGT_BASE_URL", url)
+    response = client.get("/api/v1/fiscal/settings", headers=admin_headers)
+    assert response.json()["agt_environment"] == expected
+
+
 def test_establishment_accepts_head_office(client, admin_headers):
     response = client.put("/api/v1/fiscal/settings", headers=admin_headers, json={"establishment_number": " sede "})
     assert response.json()["establishment_number"] == "SEDE"

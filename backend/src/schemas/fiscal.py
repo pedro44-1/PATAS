@@ -21,6 +21,7 @@ class FiscalSettingsResponse(BaseModel):
     eac_code: str
     establishment_number: str
     agt_mode: str
+    agt_environment: str
     software_validation_number: str | None
 
 
