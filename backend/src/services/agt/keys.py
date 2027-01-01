@@ -3,6 +3,7 @@ import hashlib
 from functools import lru_cache
 from pathlib import Path
 
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -11,9 +12,14 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from src.core.config import settings
 
 RSA_KEY_SIZE = 2048
+MAX_PRIVATE_KEY_PEM_LENGTH = 20_000
 
 
 class FiscalKeyError(RuntimeError):
+    pass
+
+
+class FiscalKeyImportError(ValueError):
     pass
 
 
@@ -43,6 +49,23 @@ def load_private_key(pem: str | bytes) -> RSAPrivateKey:
     if not isinstance(key, RSAPrivateKey):
         raise FiscalKeyError("A chave privada tem de ser RSA")
     return key
+
+
+def import_rsa_keypair(pem: str) -> tuple[str, str]:
+    """Normalise a taxpayer key issued by the AGT. Errors never quote the supplied text."""
+    if len(pem) > MAX_PRIVATE_KEY_PEM_LENGTH:
+        raise FiscalKeyImportError("A chave privada é demasiado grande")
+    try:
+        key = serialization.load_pem_private_key(pem.strip().encode("ascii"), password=None)
+    except TypeError:
+        raise FiscalKeyImportError("A chave privada está protegida por palavra-passe; importe-a sem cifra") from None
+    except (ValueError, UnsupportedAlgorithm):
+        raise FiscalKeyImportError("A chave privada não é um ficheiro PEM válido") from None
+    if not isinstance(key, RSAPrivateKey):
+        raise FiscalKeyImportError("A chave privada tem de ser RSA")
+    if key.key_size < RSA_KEY_SIZE:
+        raise FiscalKeyImportError(f"A chave RSA tem de ter pelo menos {RSA_KEY_SIZE} bits")
+    return private_key_pem(key), public_key_pem(key)
 
 
 def _fernet_key() -> bytes:
