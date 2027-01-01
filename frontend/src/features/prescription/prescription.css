@@ -1,0 +1,495 @@
+.rx-screen {
+  min-height: 100vh;
+  padding: 24px 16px 48px;
+  background: #e5e7eb;
+}
+
+.rx-sheet {
+  box-sizing: border-box;
+  margin: 0 auto;
+  background: #fff;
+  color: #000;
+  font-family: "Geist Variable", "Geist", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.2), 0 8px 24px rgb(0 0 0 / 0.12);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.rx-sheet *,
+.rx-sheet *::before,
+.rx-sheet *::after {
+  box-sizing: border-box;
+}
+
+.rx-sheet :where(h1, h2, h3, p, dl, dd, ol) {
+  margin: 0;
+  padding: 0;
+}
+
+/* ---------- A4 ---------- */
+
+.rx-a4 {
+  --rx-ink: #1e181b;
+  --rx-muted: #665c61;
+  --rx-accent: #a6325e;
+  --rx-tint: #faeef3;
+  --rx-line: #e4dadf;
+  --rx-row-line: #e4dadf;
+  --rx-rule: var(--rx-accent);
+  --rx-border: 1px;
+  --rx-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: 210mm;
+  min-height: 297mm;
+  padding: 12mm;
+  color: var(--rx-ink);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.rx-a4--bw {
+  --rx-ink: #000;
+  --rx-muted: #464646;
+  --rx-accent: #000;
+  --rx-tint: #fff;
+  --rx-line: #000;
+  --rx-row-line: #787878;
+  --rx-border: 1.25px;
+  --rx-radius: 0;
+}
+
+.rx-a4__header {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding-bottom: 20px;
+  border-bottom: 2px solid var(--rx-rule);
+}
+
+.rx-a4__logo {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 60px;
+  height: 60px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--rx-accent);
+  color: #fff;
+}
+
+.rx-a4__logo svg {
+  width: 40px;
+  height: 40px;
+}
+
+.rx-a4__logo img {
+  width: 100%;
+  height: 100%;
+  background: #fff;
+  object-fit: contain;
+}
+
+.rx-a4--bw .rx-a4__logo {
+  border: 1.5px solid #000;
+  background: #fff;
+  color: #000;
+  --paw-stamen: #fff;
+}
+
+.rx-a4--bw .rx-a4__logo img {
+  filter: grayscale(1) contrast(1.4);
+}
+
+.rx-a4__clinic {
+  flex: 1;
+  min-width: 0;
+}
+
+.rx-a4__clinic h1 {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.rx-a4__clinic p {
+  margin-top: 2px;
+  color: var(--rx-muted);
+  font-size: 10.5px;
+}
+
+.rx-a4__title {
+  flex: none;
+  text-align: right;
+}
+
+.rx-a4__title h2 {
+  color: var(--rx-accent);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.rx-a4__title p {
+  margin-top: 2px;
+  color: var(--rx-muted);
+  font-size: 10.5px;
+}
+
+.rx-a4__title .rx-a4__number {
+  color: var(--rx-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.rx-a4__cards {
+  display: flex;
+  gap: 14px;
+}
+
+.rx-a4__card {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 14px;
+  border: var(--rx-border) solid var(--rx-line);
+  border-radius: var(--rx-radius);
+  background: var(--rx-tint);
+  break-inside: avoid;
+}
+
+.rx-a4__card h3,
+.rx-a4__section h3 {
+  color: var(--rx-accent);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.rx-a4__card dl {
+  display: grid;
+  grid-template-columns: 62px 1fr;
+  gap: 6px 8px;
+  margin-top: 8px;
+}
+
+.rx-a4__card dt {
+  color: var(--rx-muted);
+  font-size: 10.5px;
+}
+
+.rx-a4__card dd {
+  font-size: 11.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.rx-a4__section {
+  break-inside: avoid;
+}
+
+.rx-a4__text {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.rx-a4__table {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.rx-a4__table thead tr {
+  border-top: 1px solid var(--rx-accent);
+  border-bottom: 1px solid var(--rx-accent);
+  background: var(--rx-tint);
+}
+
+.rx-a4--bw .rx-a4__table thead tr {
+  border-top-width: 2px;
+  border-bottom-width: 1.5px;
+}
+
+.rx-a4__table th {
+  padding: 8px 6px;
+  color: var(--rx-accent);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.rx-a4__table td {
+  padding: 10px 6px 0;
+  font-size: 11.5px;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.rx-a4__table tbody {
+  border-bottom: 1px solid var(--rx-row-line);
+  break-inside: avoid;
+}
+
+.rx-a4__table tbody tr:last-child td {
+  padding-bottom: 10px;
+}
+
+.rx-a4__table .rx-a4__note td {
+  padding-top: 3px;
+  color: var(--rx-muted);
+  font-size: 10.5px;
+}
+
+.rx-a4__table tbody tr:first-child:not(:last-child) td {
+  padding-bottom: 0;
+}
+
+.rx-a4__col-n {
+  width: 28px;
+}
+
+.rx-a4__col-name {
+  width: 27%;
+  font-weight: 600;
+}
+
+.rx-a4__table th:nth-child(3) { width: 15%; }
+.rx-a4__table th:nth-child(4) { width: 16%; }
+.rx-a4__table th:nth-child(5) { width: 12%; }
+
+.rx-a4__col-name {
+  font-size: 12px;
+}
+
+.rx-a4__box {
+  margin-top: 6px;
+  padding: 12px 14px;
+  border: var(--rx-border) solid var(--rx-line);
+  border-radius: var(--rx-radius);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.rx-a4__spacer {
+  flex: 1;
+}
+
+.rx-a4__footer {
+  display: flex;
+  align-items: flex-end;
+  gap: 40px;
+  break-inside: avoid;
+}
+
+.rx-a4__signature {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rx-a4__line {
+  border-top: 1.25px solid #000;
+}
+
+.rx-a4__signature strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rx-a4__signature span {
+  color: var(--rx-muted);
+  font-size: 10px;
+}
+
+.rx-a4__stamp {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 170px;
+  height: 96px;
+  border: 1px dashed var(--rx-muted);
+  border-radius: var(--rx-radius);
+  color: var(--rx-muted);
+  font-size: 10px;
+}
+
+.rx-a4__fine {
+  display: flex;
+  justify-content: space-between;
+  color: var(--rx-muted);
+  font-size: 9px;
+}
+
+/* ---------- Thermal 80 mm ---------- */
+
+.rx-thermal {
+  width: 80mm;
+  padding: 5mm 4mm 14mm;
+  font-family: Arial, "Helvetica Neue", Helvetica, sans-serif;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.rx-thermal hr {
+  margin: 6px 0;
+  border: 0;
+  border-top: 1px dashed #000;
+}
+
+.rx-thermal__header,
+.rx-thermal__title,
+.rx-thermal__footer {
+  text-align: center;
+}
+
+.rx-thermal__logo {
+  display: block;
+  max-width: 40mm;
+  max-height: 16mm;
+  margin: 0 auto 4px;
+  object-fit: contain;
+  filter: grayscale(1) contrast(1000%);
+}
+
+.rx-thermal__mark {
+  display: block;
+  width: 12mm;
+  height: 12mm;
+  margin: 0 auto 4px;
+  color: #000;
+  --paw-stamen: #fff;
+}
+
+.rx-thermal h1 {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.rx-thermal__header p {
+  font-size: 11px;
+}
+
+.rx-thermal h2 {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.rx-thermal__title p {
+  font-size: 11px;
+}
+
+.rx-thermal h3 {
+  margin-bottom: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.rx-thermal section + section {
+  margin-top: 6px;
+}
+
+.rx-thermal dl {
+  display: grid;
+  grid-template-columns: 21mm 1fr;
+  gap: 1px 6px;
+}
+
+.rx-thermal dt {
+  font-size: 11px;
+}
+
+.rx-thermal dd {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.rx-thermal__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.rx-thermal__meds {
+  list-style: none;
+}
+
+.rx-thermal__meds li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 0;
+  border-bottom: 1px dotted #000;
+  break-inside: avoid;
+}
+
+.rx-thermal__meds li:last-child {
+  border-bottom: 0;
+}
+
+.rx-thermal__meds strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.rx-thermal__meds em {
+  font-size: 11px;
+}
+
+.rx-thermal__footer {
+  display: flex;
+  flex-direction: column;
+  break-inside: avoid;
+}
+
+.rx-thermal__line {
+  margin: 12mm 6mm 2mm;
+  border-top: 1px solid #000;
+}
+
+.rx-thermal__footer small {
+  margin-top: 3px;
+  font-size: 9.5px;
+}
+
+@media print {
+  html,
+  body {
+    background: #fff !important;
+  }
+
+  .rx-screen {
+    min-height: 0;
+    padding: 0;
+    background: #fff;
+  }
+
+  .rx-sheet {
+    margin: 0;
+    box-shadow: none;
+  }
+
+  .rx-a4 {
+    width: auto;
+    min-height: 272mm;
+    padding: 0;
+  }
+
+  .rx-thermal {
+    width: 80mm;
+  }
+}

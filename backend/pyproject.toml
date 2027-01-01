@@ -14,6 +14,7 @@ dependencies = [
     "pydantic>=2.0.0",
     "pydantic-settings>=2.0.0",
     "python-jose[cryptography]>=3.3.0",
+    "cryptography>=42.0.0",
     "passlib[bcrypt]>=1.7.4",
     "python-multipart>=0.0.9",
     "psycopg2-binary>=2.9.9",
@@ -47,9 +48,16 @@ markers = [
 [tool.ruff]
 target-version = "py311"
 line-length = 100
-fix = true
+fix = false
 show-fixes = true
 extend-exclude = ["alembic/versions/*"]
+
+[tool.ruff.lint]
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/models/__init__.py" = ["F401"]
+"src/schemas/__init__.py" = ["F401"]
 
 [tool.mypy]
 python_version = "3.11"
