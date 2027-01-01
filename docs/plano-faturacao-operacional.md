@@ -54,7 +54,6 @@ O schema 1 deixou de ser suportado em 1 de setembro de 2026. O PATAS usa o schem
 Falta obter da AGT ou do contabilista:
 
 - `softwareValidationNumber` e URL de produção (hoje só a homologação `https://sifphml.minfin.gov.ao/sigt/fe/v1`).
-- Requisitos finais do QR code no documento impresso.
 - Tratamento de IVA dos serviços veterinários: a isenção `M22` refere-se a serviços médico-sanitários humanos e não deve ser assumida por omissão.
 
 Perguntas em aberto à AGT. Entre parênteses está a configuração a mudar depois de uma resposta escrita:
@@ -73,6 +72,7 @@ Perguntas em aberto à AGT. Entre parênteses está a configuração a mudar dep
 12. Que valores de `resultCode` devolve `solicitarSerie` e o que significa E49?
 13. As séries do ano seguinte abrem a 15 ou a 16 de dezembro?
 14. O campo dos recibos escreve-se `OriginatingON`? Os valores têm duas casas decimais, apesar da referência a dez?
+15. Que versão de QR é aceite, se o endereço oficial de consulta não cabe na versão 4-M (62 bytes)? O logótipo da AGT ao centro é obrigatório?
 
 Até haver resposta à pergunta 8, não usar a anulação contra a AGT real; corrigir com nota de crédito.
 
