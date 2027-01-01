@@ -1,9 +1,11 @@
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Copy, KeyRound, Plus, RefreshCw, ShieldCheck } from "lucide-react";
+import { Copy, KeyRound, Plus, RefreshCw, ShieldCheck, Upload } from "lucide-react";
+
+import type { FiscalKeySource } from "@patas/shared-types";
 
 import { apiErrorMessage } from "@/api/errors";
-import { FiscalSeries, FiscalSeriesRequest, FiscalSettings, fiscalApi, VatRegime } from "@/api/fiscal";
+import { FiscalKeyResponse, FiscalSeries, FiscalSeriesRequest, FiscalSettings, fiscalApi, VatRegime } from "@/api/fiscal";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -16,9 +18,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useToast } from "@/contexts/ToastContext";
 import { clinicDateInput } from "@/lib/date";
 import { formatClinicDateTime } from "@/lib/format";
+import { FiscalKeyImportDialog } from "./FiscalKeyImportDialog";
 
 const REGIMES: VatRegime[] = ["GERAL", "SIMPLIFICADO", "EXCLUSAO"];
-const SERIES_DOCUMENT_TYPES: FiscalSeriesRequest["document_type"][] = ["FT", "FR", "NC", "RC"];
+const SERIES_DOCUMENT_TYPES: FiscalSeriesRequest["document_type"][] = ["FT", "FR", "NC", "RG"];
 const EAC_PATTERN = /^\d{5}$/;
 
 type SettingsDraft = { enabled: boolean; agt_username: string; agt_password: string; vat_regime: VatRegime; eac_code: string; establishment_number: string };
@@ -45,6 +48,7 @@ export default function FiscalSettingsCard() {
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmRotate, setConfirmRotate] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [requestOpen, setRequestOpen] = useState(false);
   const [requestDraft, setRequestDraft] = useState<FiscalSeriesRequest>({ document_type: "FT", series_year: Number(clinicDateInput().slice(0, 4)) });
   const [requestError, setRequestError] = useState("");
@@ -98,11 +102,13 @@ export default function FiscalSettingsCard() {
     );
   }
 
+  function applyKey(key: FiscalKeyResponse, source: FiscalKeySource) {
+    setSettings((current) => current && { ...current, has_private_key: true, public_key_pem: key.public_key_pem, key_generated_at: key.key_generated_at, key_source: source });
+    toast.success(t(`settings.fiscal.keys.${source}`));
+  }
+
   async function generateKeys(rotate: boolean) {
-    await run(() => fiscalApi.generateKeys(rotate), (response) => {
-      setSettings((current) => current && { ...current, has_private_key: true, public_key_pem: response.data.public_key_pem, key_generated_at: response.data.key_generated_at });
-      toast.success(t("settings.fiscal.keys.generated"));
-    });
+    await run(() => fiscalApi.generateKeys(rotate), (response) => applyKey(response.data, "generated"));
     setConfirmRotate(false);
   }
 
@@ -133,6 +139,7 @@ export default function FiscalSettingsCard() {
     if (ok) setRequestOpen(false);
   }
 
+  const agtMode = settings?.agt_mode === "agt";
   const currentYear = Number(clinicDateInput().slice(0, 4));
 
   return <Card className="max-w-5xl" data-testid="fiscal-settings">
@@ -157,15 +164,26 @@ export default function FiscalSettingsCard() {
 
         <section className="space-y-3 border-t border-border/70 pt-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div><h4 className="font-bold text-foreground">{t("settings.fiscal.keys.title")}</h4>{settings.key_generated_at && <p className="text-xs text-muted-foreground">{t("settings.fiscal.keys.generatedAt", { date: formatClinicDateTime(settings.key_generated_at) })}</p>}</div>
-            {settings.has_private_key
-              ? <Button type="button" variant="outline" disabled={busy} onClick={() => setConfirmRotate(true)}><KeyRound className="mr-1.5 size-4" />{t("settings.fiscal.keys.rotate")}</Button>
-              : <Button type="button" disabled={busy} onClick={() => generateKeys(false)}><KeyRound className="mr-1.5 size-4" />{t("settings.fiscal.keys.generate")}</Button>}
+            <div>
+              <h4 className="font-bold text-foreground">{t("settings.fiscal.keys.title")}</h4>
+              {settings.has_private_key && <p className="text-xs text-muted-foreground" data-testid="fiscal-key-source">
+                {t(`settings.fiscal.keys.source.${settings.key_source ?? "unknown"}`)}
+                {settings.key_generated_at && ` · ${t("settings.fiscal.keys.updatedAt", { date: formatClinicDateTime(settings.key_generated_at) })}`}
+              </p>}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {!agtMode && (settings.has_private_key
+                ? <Button type="button" variant="outline" disabled={busy} onClick={() => setConfirmRotate(true)}><KeyRound className="mr-1.5 size-4" />{t("settings.fiscal.keys.rotate")}</Button>
+                : <Button type="button" variant="outline" disabled={busy} onClick={() => generateKeys(false)}><KeyRound className="mr-1.5 size-4" />{t("settings.fiscal.keys.generate")}</Button>)}
+              <Button type="button" disabled={busy} onClick={() => setImportOpen(true)}><Upload className="mr-1.5 size-4" />{t("settings.fiscal.keys.import.action")}</Button>
+            </div>
           </div>
+          <p className="text-sm text-muted-foreground">{t(agtMode ? "settings.fiscal.keys.agtHint" : "settings.fiscal.keys.mockHint")}</p>
+          {agtMode && settings.has_private_key && settings.key_source === "generated" && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{t("settings.fiscal.keys.generatedInAgt")}</p>}
           {settings.public_key_pem
             ? <div className="space-y-2">
-              <p className="text-xs text-muted-foreground">{t("settings.fiscal.keys.instructions")}</p>
               <Label htmlFor="fiscal-public-key">{t("settings.fiscal.keys.publicKey")}</Label>
+              <p className="text-xs text-muted-foreground">{t("settings.fiscal.keys.instructions")}</p>
               <textarea id="fiscal-public-key" readOnly value={settings.public_key_pem} rows={8} className="w-full rounded-lg border border-input bg-muted/30 p-2 font-mono text-[11px]" />
               <Button type="button" size="sm" variant="outline" onClick={copyPublicKey}><Copy className="mr-1.5 size-3.5" />{t("settings.fiscal.keys.copy")}</Button>
             </div>
@@ -206,6 +224,8 @@ export default function FiscalSettingsCard() {
       pending={busy}
       onConfirm={() => generateKeys(true)}
     />
+
+    <FiscalKeyImportDialog open={importOpen} onOpenChange={setImportOpen} replacing={settings?.has_private_key ?? false} onImported={(key) => applyKey(key, "imported")} />
 
     <FormDialog open={requestOpen} onOpenChange={setRequestOpen} title={t("settings.fiscal.series.requestTitle")}>
       <form onSubmit={requestSeries} className="space-y-4 p-6">

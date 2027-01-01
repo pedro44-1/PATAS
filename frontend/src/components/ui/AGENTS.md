@@ -18,7 +18,7 @@ These components own generic visual behavior and accessibility wiring. They do n
 - `FormError` renders a request error inside the open form or dialog; modal submit errors must never render only behind the overlay.
 - `FormSelect` switches to the searchable `ComboboxSelect` when options are plain strings and either exceed ten items or the caller passes `onSearchChange` (server-side search); workflow action options stay visible while filtering but move after the real matches, so Enter selects a match before a create action.
 - Modal forms use `FormDialog` (base-ui dialog: title, Escape, focus trap); confirmations use `ConfirmDialog` and reason entry uses `PromptDialog`. Do not build `fixed inset-0` overlays or call `window.prompt/alert/confirm`.
-- Form dropdowns use `FormSelect`, whose portalled popup must remain visible above nested dialogs and scroll containers; domain workflows may place a visually distinct action option first without replacing normal selection behavior.
+- Form dropdowns use `FormSelect`, whose portalled popup must remain visible above nested dialogs and scroll containers; domain workflows may place a visually distinct action option first without replacing normal selection behavior. The popup opens on an animation frame after the press: tests must await its options (`findByRole`/`waitFor`), never read them right after the click.
 
 ## Work Guidance
 

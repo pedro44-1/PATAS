@@ -105,7 +105,7 @@ export function CreditNoteDialog({ invoice, onOpenChange, pending, onConfirm }: 
   }, [invoice]);
 
   const items = invoice?.items ?? [];
-  const totals = previewTotals(items.map((item) => previewLine(quantities[item.id] ?? 0, Number(item.unit_price_base || item.unit_price), Number(item.tax_rate))));
+  const totals = previewTotals(items.map((item) => previewLine(quantities[item.id] ?? 0, item.unit_price_base || item.unit_price, item.tax_rate, "NC")));
 
   function submit(event: React.FormEvent) {
     event.preventDefault();

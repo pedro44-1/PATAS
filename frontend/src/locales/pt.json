@@ -397,7 +397,8 @@
       "allDocumentTypes": "Todos os documentos",
       "allAgtStatuses": "Todos os estados AGT",
       "documentType": "Tipo de documento",
-      "agtStatus": "Estado AGT"
+      "agtStatus": "Estado AGT",
+      "legacyReceipt": "Recibo RC (antigo)"
     },
     "form": {
       "owner": "Dono",
@@ -444,6 +445,7 @@
       "FT": "Factura",
       "FR": "Factura-recibo",
       "NC": "Nota de crédito",
+      "RG": "Recibo",
       "RC": "Recibo"
     },
     "lineKind": {
@@ -802,19 +804,41 @@
       "validationNumber": "N.º de validação do software",
       "notDefined": "Não definido",
       "keys": {
-        "title": "Chaves de assinatura",
-        "none": "Ainda não foram geradas chaves de assinatura.",
-        "generate": "Gerar chaves",
-        "rotate": "Gerar novas chaves",
-        "rotateTitle": "Substituir as chaves de assinatura?",
-        "rotateDescription": "A chave actual deixa de assinar documentos. Terá de registar a nova chave pública no Portal do Contribuinte antes de voltar a emitir.",
-        "generated": "Chaves geradas.",
+        "title": "Chave de assinatura do contribuinte",
+        "none": "Ainda não há chave de assinatura.",
+        "generate": "Gerar chave de teste",
+        "rotate": "Gerar nova chave de teste",
+        "rotateTitle": "Substituir a chave de assinatura?",
+        "rotateDescription": "A chave actual deixa de assinar documentos e é substituída por uma chave de teste.",
+        "generated": "Chave de teste gerada.",
         "publicKey": "Chave pública",
         "copy": "Copiar chave",
         "copied": "Chave pública copiada.",
         "copyError": "Não foi possível copiar. Seleccione e copie o texto manualmente.",
-        "instructions": "Registe esta chave pública no Portal do Contribuinte da AGT, na área de facturação electrónica, para que as assinaturas dos documentos sejam validadas.",
-        "generatedAt": "Gerada em {{date}}"
+        "instructions": "Corresponde à chave privada em uso. Compare-a com a chave do contribuinte no portal da AGT.",
+        "imported": "Chave importada.",
+        "updatedAt": "actualizada em {{date}}",
+        "agtHint": "A chave do contribuinte é gerada pela AGT. Levante-a no portal da AGT e importe aqui a chave privada.",
+        "mockHint": "Ambiente de teste: pode gerar uma chave de teste ou importar a chave privada levantada no portal da AGT.",
+        "generatedInAgt": "A chave actual foi gerada no PATAS e não é a que a AGT atribuiu ao contribuinte. Importe a chave do portal da AGT antes de emitir.",
+        "source": {
+          "generated": "Gerada no PATAS",
+          "imported": "Importada do portal da AGT",
+          "unknown": "Origem desconhecida"
+        },
+        "import": {
+          "action": "Importar chave",
+          "title": "Importar chave privada",
+          "description": "Use a chave privada do contribuinte levantada no portal da AGT (RSA de 2048 bits ou mais, formato PEM).",
+          "file": "Ficheiro da chave",
+          "pem": "Ou cole o texto PEM",
+          "privacy": "A chave segue directamente para o servidor e não fica guardada neste navegador.",
+          "replaceWarning": "Já existe uma chave. A importação substitui-a e os próximos documentos são assinados com a nova.",
+          "confirm": "Importar e guardar",
+          "invalid": "O texto não é uma chave privada PEM válida sem palavra-passe. O campo foi limpo; tente novamente.",
+          "fileError": "Não foi possível ler o ficheiro.",
+          "error": "Não foi possível importar a chave. O campo foi limpo; tente novamente."
+        }
       },
       "series": {
         "title": "Séries de facturação",
@@ -997,7 +1021,7 @@
     "original": "Original",
     "titleNumber": "{{type}} N.º",
     "draft": "RASCUNHO — sem validade fiscal",
-    "issueDate": "Data de emissão",
+    "issueDate": "Data e hora de emissão",
     "dueDate": "Vencimento",
     "paymentMethod": "Pagamento",
     "reference": "Documento de origem",
@@ -1042,6 +1066,20 @@
     "settledDocument": "Documento liquidado",
     "documentDate": "Data",
     "documentValue": "Valor do documento",
-    "settledValue": "Valor liquidado"
+    "settledValue": "Valor liquidado",
+    "notProvided": "não indicado",
+    "qrCaptionUnvalidated": "Só consultável na AGT após validação",
+    "discount": "Desconto: {{amount}}",
+    "onBase": "sobre {{base}}",
+    "inWords": "Por extenso:",
+    "noFiscalValue": "Sem validade fiscal.",
+    "fiscalNotice": {
+      "mock": "Documento de teste, não comunicado à AGT.",
+      "draft": "Este documento é um rascunho.",
+      "cancelled": "Este documento foi anulado.",
+      "unknownMode": "Não foi possível confirmar o ambiente de emissão.",
+      "invalid": "Este documento foi rejeitado pela AGT.",
+      "pending": "Este documento ainda não foi validado pela AGT."
+    }
   }
 }

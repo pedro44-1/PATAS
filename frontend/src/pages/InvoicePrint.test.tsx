@@ -3,11 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import InvoicePrint from "./InvoicePrint";
-import { agtQrUrl } from "@/features/invoices/AgtQrCode";
+import { formatKz } from "@/lib/format";
+import { agtQrUrl, createAgtQr } from "@/features/invoices/AgtQrCode";
 
-const api = vi.hoisted(() => ({ invoice: vi.fn(), clinic: vi.fn(), fiscal: vi.fn() }));
+const api = vi.hoisted(() => ({ invoice: vi.fn(), clinic: vi.fn(), fiscal: vi.fn(), agtStatus: vi.fn() }));
 
-vi.mock("@/api/invoices", () => ({ invoicesApi: { get: api.invoice } }));
+vi.mock("@/api/invoices", () => ({ invoicesApi: { get: api.invoice, agtStatus: api.agtStatus } }));
 vi.mock("@/api/clinics", () => ({ clinicsApi: { get: api.clinic } }));
 vi.mock("@/api/fiscal", () => ({ fiscalApi: { getSettings: api.fiscal } }));
 vi.mock("react-i18next", () => ({
@@ -42,8 +43,11 @@ function invoice(overrides: Record<string, unknown> = {}) {
 function mockApis(data: Record<string, unknown> = {}) {
   api.invoice.mockImplementation((id: number) => Promise.resolve({ data: id === 12 ? invoice(data) : invoice() }));
   api.clinic.mockResolvedValue({ data: { id: 1, name: "Patas Felizes", address: "Luanda", phone: null, email: null, nif: "5417038291", logo_data_uri: null } });
-  api.fiscal.mockResolvedValue({ data: { software_validation_number: "123/AGT/2026" } });
+  api.fiscal.mockResolvedValue({ data: { agt_mode: "agt", software_validation_number: "123/AGT/2026" } });
+  api.agtStatus.mockResolvedValue({ data: { request_id: "REQ-1" } });
 }
+
+const kz = (value: number) => formatKz(value).replace(/\s/g, " ");
 
 function renderPage(search = "") {
   return render(
@@ -98,15 +102,17 @@ describe("InvoicePrint", () => {
     expect(screen.getByText(/invoicePrint.reasonLine/)).toHaveTextContent("Devolução");
   });
 
-  it("lists the settled document on a receipt", async () => {
+  it.each(["RG", "RC"])("lists the settled document on a %s receipt", async (type) => {
     api.invoice.mockImplementation((id: number) =>
-      Promise.resolve({ data: id === 12 ? invoice({ document_type: "RC", document_number: "RC PATAS2026/7", reference_invoice_id: 99, items: [] }) : invoice({ id: 99 }) }),
+      Promise.resolve({ data: id === 12 ? invoice({ document_type: type, document_number: `${type} PATAS2026/7`, payment_method: "cash", reference_invoice_id: 99, items: [] }) : invoice({ id: 99 }) }),
     );
     api.clinic.mockResolvedValue({ data: null });
     api.fiscal.mockResolvedValue({ data: null });
+    api.agtStatus.mockResolvedValue({ data: { request_id: null } });
     renderPage();
     const settled = await screen.findByTestId("invoice-settled");
     expect(settled).toHaveTextContent("FT PATAS2026/12");
+    expect(screen.getByText("invoices.paymentMethod.cash")).toBeInTheDocument();
   });
 
   it("marks cancelled documents with a watermark", async () => {
@@ -154,6 +160,86 @@ describe("InvoicePrint", () => {
     api.invoice.mockRejectedValue(new Error("404"));
     renderPage();
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("invoicePrint.loadError"));
+  });
+});
+
+describe("InvoicePrint legal requirements", () => {
+  it.each([["a4-color", "invoice-a4"], ["thermal", "invoice-thermal"]])("shows every mandatory element in %s", async (format, testId) => {
+    mockApis({
+      amount: "47100.00", subtotal: "45000.00",
+      items: [
+        line({ quantity: "2.5", unit_price: "6000.00" }),
+        line({ id: 2, description: "Vacina", unit_price: "30000.00", subtotal: "30000.00", tax_code: "ISE", tax_rate: "0", tax_amount: "0.00", tax_exemption_code: "M10", tax_exemption_mention: "Isento nos termos da alínea a)" }),
+      ],
+    });
+    renderPage(`?format=${format}`);
+    const text = (await screen.findByTestId(testId)).textContent?.replace(/\s/g, " ") ?? "";
+    for (const expected of [
+      "5417038291", "Luanda", "004512398LA045", "Talatona", "FT PATAS2026/12", "05/12/2026, 11:00", "2,5", kz(6000), "14%", kz(2100), kz(15000),
+      "(M10) Isento nos termos da alínea a)", kz(47100), "quarenta e sete mil e cem kwanzas", "123/AGT/2026",
+    ]) expect(text).toContain(expected);
+    expect(screen.getByRole("img", { name: "invoicePrint.qrLabel" })).toBeInTheDocument();
+    expect(screen.queryByText("invoicePrint.noFiscalValue")).not.toBeInTheDocument();
+  });
+
+  it("states a missing customer address instead of hiding it", async () => {
+    mockApis({ customer_address: null });
+    renderPage();
+    await screen.findByTestId("invoice-a4");
+    expect(screen.getByText('invoicePrint.addressLine:{"address":"invoicePrint.notProvided"}')).toBeInTheDocument();
+  });
+
+  it("shows a line discount", async () => {
+    mockApis({ items: [line({ settlement_amount: "500.00" })] });
+    renderPage();
+    await screen.findByTestId("invoice-a4");
+    expect(screen.getByText(/invoicePrint.discount/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["mock", { agt_status: "valid" }, { agt_mode: "mock" }, "REQ-1"],
+    ["mock", { agt_status: "valid" }, { agt_mode: "agt" }, "MOCK-00000001"],
+    ["pending", { agt_status: "pending" }, { agt_mode: "agt" }, null],
+    ["pending", { agt_status: "submitted" }, { agt_mode: "agt" }, "REQ-1"],
+    ["invalid", { agt_status: "invalid" }, { agt_mode: "agt" }, "REQ-1"],
+    ["draft", { document_number: null, agt_status: "draft" }, { agt_mode: "agt" }, null],
+    ["cancelled", { document_status: "A" }, { agt_mode: "agt" }, "REQ-1"],
+    ["unknownMode", { agt_status: "valid" }, null, "REQ-1"],
+  ])("states that there is no fiscal validity: %s (%j)", async (notice, data, fiscal, requestId) => {
+    for (const [format, testId] of [["a4-bw", "invoice-a4"], ["thermal", "invoice-thermal"]]) {
+      mockApis(data);
+      api.fiscal.mockResolvedValue({ data: fiscal });
+      api.agtStatus.mockResolvedValue({ data: { request_id: requestId } });
+      const { unmount } = renderPage(`?format=${format}`);
+      const note = within(await screen.findByTestId(testId)).getByRole("note");
+      expect(note).toHaveTextContent("invoicePrint.noFiscalValue");
+      expect(note).toHaveTextContent(`invoicePrint.fiscalNotice.${notice}`);
+      if (notice === "mock") expect(screen.queryByText(/invoices.agtStatus.valid/)).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+});
+
+describe("AGT QR symbol", () => {
+  const symbol = (documentNumber: string) => createAgtQr(agtQrUrl("5417038291", documentNumber));
+
+  it("uses error correction M and version 4 whenever the data fits", () => {
+    const short = createAgtQr("x".repeat(62));
+    expect([short.version, short.modules.size, short.errorCorrectionLevel.bit]).toEqual([4, 33, 0]);
+    expect(createAgtQr("x").version).toBe(4);
+    expect(createAgtQr("x".repeat(63)).version).toBe(5);
+  });
+
+  it("grows past version 4 for the AGT URL instead of cutting data", () => {
+    const longNumber = `FT ${"A".repeat(50)}/123456`;
+    expect(longNumber).toHaveLength(60);
+    for (const documentNumber of ["FT A/1", "FT PATAS2026/12", longNumber]) {
+      const value = agtQrUrl("5417038291", documentNumber);
+      const qr = symbol(documentNumber);
+      expect(qr.version).toBeGreaterThan(4);
+      expect(qr.segments).toHaveLength(1);
+      expect(new TextDecoder().decode(qr.segments[0].data as Uint8Array)).toBe(value);
+    }
   });
 });
 

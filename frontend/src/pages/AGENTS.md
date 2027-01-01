@@ -28,14 +28,14 @@ Pages own screen composition, user-flow state, and route-level loading/error/emp
 - Invoice preparation collects optional owner NIF (missing means "Consumidor final"), optional appointment, document (FT/FR) and payment type, and repeatable product/service lines with IVA code and exemption reason when exempt. Displayed totals are the backend-computed draft totals. The pending collection summary counts only issued, non-cancelled, unpaid FT gross totals.
 - Per-row invoice actions report failures through toasts (a reload must not wipe the message).
 - Owners, pets and invoices page and search on the server through `ListPagination`. Issuing a draft goes through a confirmation dialog stating that the document becomes final; the list shows the document number and AGT state (pending/submitted/valid/invalid) with `agt_errors` and a manual AGT refresh.
-- Issued FT invoices offer a receipt (RC); issued FT/FR offer credit note (NC) and cancellation with reason code; AGT-invalid documents offer "Corrigir" (new correction draft). Editing the clinical record or treatment of a completed appointment collects a correction reason before saving.
+- Issued FT invoices offer a receipt (RG); issued FT/FR offer credit note (NC) and cancellation with reason code; AGT-invalid documents offer "Corrigir" (new correction draft). Editing the clinical record or treatment of a completed appointment collects a correction reason before saving.
 - Creation forms never preselect a pet, owner, vet or appointment (a vet user may default to themself); submit validates the required choice explicitly.
 - The agenda shows owner and vet, supports rescheduling scheduled appointments through the edit dialog, and links to the clinical record. Cancel/no-show reasons use `PromptDialog`; per-row actions are disabled while pending.
 - The waiting room refreshes every 20 seconds while visible. Appointments whose pet/owner is archived show an archived badge, cannot be checked in or started, and the clinical page becomes read-only.
 - Invoice creation lets reception add a missing owner NIF inline. The pet invoices tab shows the document number, gross total and AGT state, filtered to the pet's appointments plus owner-level invoices.
 - Users (admin only) confirm role changes and activation/deactivation; Settings actions report success/failure through toasts.
-- Drafts are discarded; issued documents are never deleted and change only through cancellation, NC, RC or correction.
-- Settings exposes the AGT fiscal configuration to administrators only: credentials (password write-only), VAT regime, EAC code, establishment number, key generation with public-key copy for the Portal do Contribuinte, and series sync/request.
+- Drafts are discarded; issued documents are never deleted and change only through cancellation, NC, RG or correction. Legacy RC receipts are read-only: list, filter and print them, never offer them for creation, series, cancellation or correction.
+- Settings exposes the AGT fiscal configuration to administrators only: credentials (password write-only), VAT regime, EAC code, establishment number, taxpayer key import with its source and public-key copy (test-key generation only outside `agt` mode), and series sync/request.
 
 ## Work Guidance
 

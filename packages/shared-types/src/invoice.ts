@@ -1,6 +1,8 @@
 export type InvoiceStatus = "draft" | "sent" | "paid" | "cancelled";
 export type PaymentMethod = "cash" | "bank-transfer" | "tpa" | "other";
-export type InvoiceDocumentType = "FT" | "FR" | "NC" | "RC";
+/** "RC" only exists on receipts issued before AGT schema 2; new receipts are "RG". */
+export type InvoiceDocumentType = "FT" | "FR" | "NC" | "RG" | "RC";
+export type IssuableDocumentType = Exclude<InvoiceDocumentType, "RC">;
 export type InvoiceLineKind = "SERVICE" | "PRODUCT";
 export type VatTaxCode = "NOR" | "INT" | "RED" | "ISE";
 export type AgtDocumentStatus = "N" | "A" | "C";

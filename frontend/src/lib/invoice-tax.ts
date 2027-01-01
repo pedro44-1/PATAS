@@ -1,4 +1,4 @@
-import type { VatRegime, VatTaxCode } from "@patas/shared-types";
+import type { InvoiceDocumentType, VatRegime, VatTaxCode } from "@patas/shared-types";
 
 export const VAT_RATES: Record<VatTaxCode, number> = { NOR: 14, INT: 7, RED: 5, ISE: 0 };
 export const VAT_TAX_CODES: VatTaxCode[] = ["NOR", "INT", "RED", "ISE"];
@@ -15,18 +15,45 @@ export interface LinePreview {
   total: number;
 }
 
-function cents(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.sign(value) * Math.round(Math.abs(value) * 100 + 1e-6);
+interface ExactDecimal {
+  units: bigint;
+  scale: number;
 }
 
-export function previewLine(quantity: number, unitPrice: number, taxRate: number): LinePreview {
-  if (!(quantity > 0) || !Number.isFinite(unitPrice)) return { subtotal: 0, tax: 0, total: 0 };
-  let subtotal = cents(quantity * unitPrice);
-  const base = cents(subtotal / 100 / quantity);
-  if (cents((quantity * base) / 100) !== subtotal) subtotal = cents((quantity * cents(unitPrice)) / 100);
-  const tax = Math.ceil((subtotal * taxRate) / 100);
-  return { subtotal: subtotal / 100, tax: tax / 100, total: (subtotal + tax) / 100 };
+const ZERO_LINE: LinePreview = { subtotal: 0, tax: 0, total: 0 };
+
+// The shortest decimal text of a number is the value the user typed, so the arithmetic below is exact.
+function exactDecimal(value: number | string): ExactDecimal | null {
+  const match = /^(\d+)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(String(value).trim());
+  if (!match) return null;
+  const fraction = match[2] ?? "";
+  const scale = fraction.length - Number(match[3] ?? 0);
+  const units = BigInt(match[1] + fraction);
+  return scale >= 0 ? { units, scale } : { units: units * 10n ** BigInt(-scale), scale: 0 };
+}
+
+function toCents({ units, scale }: ExactDecimal, rounding: "down" | "up"): bigint {
+  if (scale <= 2) return units * 10n ** BigInt(2 - scale);
+  const divisor = 10n ** BigInt(scale - 2);
+  const truncated = units / divisor;
+  return rounding === "up" && units % divisor !== 0n ? truncated + 1n : truncated;
+}
+
+const multiply = (a: ExactDecimal, b: ExactDecimal): ExactDecimal => ({ units: a.units * b.units, scale: a.scale + b.scale });
+
+export function previewLine(
+  quantity: number | string,
+  unitPrice: number | string,
+  taxRate: number | string,
+  documentType: InvoiceDocumentType = "FT",
+): LinePreview {
+  const exactQuantity = exactDecimal(quantity);
+  const exactPrice = exactDecimal(unitPrice);
+  const exactRate = exactDecimal(taxRate);
+  if (!exactQuantity?.units || !exactPrice || !exactRate) return ZERO_LINE;
+  const subtotal = toCents(multiply(exactQuantity, exactPrice), documentType === "NC" ? "up" : "down");
+  const tax = toCents({ units: subtotal * exactRate.units, scale: exactRate.scale + 4 }, "up");
+  return { subtotal: Number(subtotal) / 100, tax: Number(tax) / 100, total: Number(subtotal + tax) / 100 };
 }
 
 export function previewTotals(lines: LinePreview[]): LinePreview {

@@ -163,6 +163,32 @@ describe("Invoices actions by state", () => {
     expect(buttonNames(3)).toEqual(["invoices.actions.creditNote", "invoices.actions.cancel", "invoices.actions.print", "invoices.actions.refreshAgt"]);
   });
 
+  it("keeps legacy RC receipts readable without changing them and RG receipts cancellable", async () => {
+    invoicesApi.list.mockImplementation(() => Promise.resolve({
+      data: [
+        invoice({ id: 5, status: "paid", document_type: "RC", document_number: "RC PT2025/1", agt_status: "invalid" }),
+        invoice({ id: 6, status: "paid", document_type: "RG", document_number: "RG PT2026/1", agt_status: "valid" }),
+      ],
+      headers: {},
+    }));
+    render(<Invoices />);
+    await screen.findByTestId("invoice-row-5");
+    expect(row(5).getByText("invoices.documentTypeShort.RC")).toBeInTheDocument();
+    expect(buttonNames(5)).toEqual(["invoices.actions.print", "invoices.actions.refreshAgt"]);
+    expect(row(6).getByText("invoices.documentTypeShort.RG")).toBeInTheDocument();
+    expect(buttonNames(6)).toEqual(["invoices.actions.cancel", "invoices.actions.print", "invoices.actions.refreshAgt"]);
+  });
+
+  it("filters by RG and still finds legacy RC receipts", async () => {
+    const user = userEvent.setup();
+    render(<Invoices />);
+    await screen.findByTestId("invoice-row-1");
+    await user.click(screen.getByRole("combobox", { name: "invoices.filter.documentType" }));
+    expect(await screen.findByRole("option", { name: "invoices.filter.legacyReceipt" })).toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: "invoices.documentTypeShort.RG" }));
+    await waitFor(() => expect(invoicesApi.list).toHaveBeenCalledWith(expect.objectContaining({ document_type: "RG" })));
+  });
+
   it("shows AGT errors and the correction action for invalid documents", async () => {
     render(<Invoices />);
     await screen.findByTestId("invoice-row-4");
@@ -203,6 +229,17 @@ describe("Invoices actions by state", () => {
     await userEvent.type(screen.getByLabelText("invoices.creditNoteDialog.reason"), "Devolução");
     await userEvent.click(screen.getByRole("button", { name: "invoices.creditNoteDialog.confirm" }));
     await waitFor(() => expect(invoicesApi.creditNote).toHaveBeenCalledWith(2, { reason: "Devolução", lines: [{ source_line_id: 11, quantity: 1 }] }));
+  });
+});
+
+describe("Credit note preview", () => {
+  it("rounds the credited line up to the cent", async () => {
+    invoicesApi.list.mockResolvedValue({ data: [invoice({ id: 2, status: "sent", document_number: "FT PT2026/1", items: [line({ unit_price: "10.01", unit_price_base: "10.01", tax_rate: "0.00" })] })], headers: {} });
+    render(<Invoices />);
+    await screen.findByTestId("invoice-row-2");
+    await userEvent.click(row(2).getByRole("button", { name: /invoices.actions.creditNote/ }));
+    fireEvent.change(await screen.findByLabelText("invoices.creditNoteDialog.quantity"), { target: { value: "0.333" } });
+    expect(screen.getByText("invoices.creditNoteDialog.total").parentElement).toHaveTextContent(kz(3.34));
   });
 });
 
